@@ -1,0 +1,36 @@
+
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+
+export default defineConfig(({ command }) => ({
+  plugins: [react()],
+
+  define: {
+    'import.meta.env.VITE_SOCKET_PATH': JSON.stringify(
+      process.env.VERCEL ? '/api/socket' : '/socket.io'
+    ),
+  },
+
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+
+    ...(command === 'serve' && !process.env.PLAYWRIGHT_TEST
+      ? {
+          https: {
+            key: readFileSync('certs/lan-key.pem'),
+            cert: readFileSync('certs/lan.pem'),
+          },
+        }
+      : {}),
+
+    proxy: {
+      '/socket.io': {
+        target: 'http://localhost:3001',
+        ws: true,
+      },
+      '/api': 'http://localhost:3001',
+    },
+  },
+}));

@@ -1,0 +1,25 @@
+
+node_modules/
+dist/
+
+# Environment variables
+.env*
+!.env.example
+
+# Logs and build artifacts
+*.log
+*.tsbuildinfo
+
+# Test artifacts
+test-results*/
+playwright-report/
+coverage/
+
+# Deployment
+.vercel/
+
+# Local certificates
+/certs/
+
+# macOS
+.DS_Store
