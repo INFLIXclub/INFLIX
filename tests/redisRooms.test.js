@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 import MockRedis from 'ioredis-mock';
-import { attachRedisRooms } from '../server/redisRooms.js';
+import { attachRedisRooms } from '../backend/src/redisRooms.js';
 
 const identity = (name) => ({ id: randomUUID(), token: randomUUID() + randomUUID(), name });
 const emit = (socket, event, data = {}) => socket.timeout(3000).emitWithAck(event, data);

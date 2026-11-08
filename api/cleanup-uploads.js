@@ -1,4 +1,4 @@
-import { sweepOldUploads } from '../server/uploads.js';
+import { sweepOldUploads } from '../backend/src/uploads.js';
 
 // Daily cron (vercel.json): deletes uploads left behind by rooms that expired without closing.
 export default async function handler(request, response) {

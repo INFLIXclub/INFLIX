@@ -157,7 +157,7 @@ export default function Player({
   const unreachable = useSyncExternalStore(onStreamChange, () =>
     media ? streamWaiting(media.id) : false,
   );
-  const away = !!streamSrc && loading && unreachable;
+  const away = !!streamSrc && unreachable;
   const needsFile = !!local && !localSource && (!sharerId || streamSrc === null || away || !!error);
   const filePrompt = !local
     ? null

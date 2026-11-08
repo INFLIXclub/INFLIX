@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 // Keep the test command compatible with the project's Node 22.9 minimum.
-const source = readFileSync(new URL('../src/rangeReader.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../frontend/src/rangeReader.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 });

@@ -97,20 +97,22 @@ Real iOS/Android hardware, public-network TURN connectivity, and long-session sy
 ## Project map
 
 ```text
-src/App.tsx             Session lifecycle, entry and invitation dialogs
-src/Landing.tsx         Home page
-src/WatchRoom.tsx       Room, chat, queue, participants, host controls
-src/Player.tsx          Shared media player and clock correction
-src/fileShare.ts        Peer-to-peer streaming of files played without uploading
-src/rangeReader.ts      Bounded read-ahead, byte ordering, and resumable range reads
-src/useCall.ts          WebRTC signaling, tracks, and call lifecycle
-src/PersonTile.tsx      Participant video/audio and speaking indicator
-server/rooms.js         Room state, validation, authorization, socket events
-server/redisRooms.js    Shared Redis room state for Vercel functions
-server/index.js         HTTP, Socket.IO, production asset server
-api/                    Vercel WebSocket, ICE, upload, and upload-cleanup functions
-server/uploads.js       Local file uploads to Vercel Blob and their cleanup
-tests/                 Server and browser regression coverage
+frontend/src/App.tsx          Session lifecycle, entry and invitation dialogs
+frontend/src/Landing.tsx      Home page
+frontend/src/WatchRoom.tsx    Room, chat, queue, participants, host controls
+frontend/src/Player.tsx       Shared media player and clock correction
+frontend/src/fileShare.ts     Peer-to-peer file streaming
+frontend/src/rangeReader.ts   Bounded read-ahead and resumable range reads
+frontend/src/useCall.ts       WebRTC signaling, tracks, and call lifecycle
+frontend/src/PersonTile.tsx   Participant video/audio
+backend/src/rooms.js          Room state, validation, authorization
+backend/src/redisRooms.js     Shared Redis room state
+backend/src/index.js          HTTP, Socket.IO, production asset server
+backend/src/ice.js            ICE server configuration
+backend/src/uploads.js        File uploads and cleanup
+api/                          Vercel serverless functions
+tests/                        Server and browser regression coverage
+frontend/public/              Static assets and service worker
 ```
 
 ## Asset credits

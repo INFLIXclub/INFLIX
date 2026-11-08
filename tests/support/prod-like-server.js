@@ -1,6 +1,6 @@
 // A local stand-in for the Vercel deployment, for reconnect tests that can't wait five minutes
 // for hosting to recycle a connection. It serves the built app (npm run build) and runs the
-// production room logic (server/redisRooms.js) on an in-memory Redis with network-like latency.
+// production room logic (backend/src/redisRooms.js) on an in-memory Redis with network-like latency.
 //
 //   node tests/support/prod-like-server.js
 //   inflix_URL=http://localhost:3001 inflix_DROP_URL=http://localhost:3001/api/test/drop-all \
@@ -13,7 +13,7 @@ import path from 'node:path';
 import express from 'express';
 import { Server } from 'socket.io';
 import MockRedis from 'ioredis-mock';
-import { attachRedisRooms } from '../../server/redisRooms.js';
+import { attachRedisRooms } from '../../backend/src/redisRooms.js';
 
 const delay = Number(process.env.REDIS_DELAY ?? 40);
 const wait = () => new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random())));

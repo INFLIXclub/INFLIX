@@ -4,18 +4,20 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 
 export default defineConfig(({ command }) => ({
+  root: 'frontend',
   plugins: [react()],
-
   define: {
     'import.meta.env.VITE_SOCKET_PATH': JSON.stringify(
       process.env.VERCEL ? '/api/socket' : '/socket.io'
     ),
   },
-
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true,
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,
-
     ...(command === 'serve' && !process.env.PLAYWRIGHT_TEST
       ? {
           https: {
@@ -24,12 +26,8 @@ export default defineConfig(({ command }) => ({
           },
         }
       : {}),
-
     proxy: {
-      '/socket.io': {
-        target: 'http://localhost:3001',
-        ws: true,
-      },
+      '/socket.io': { target: 'http://localhost:3001', ws: true },
       '/api': 'http://localhost:3001',
     },
   },

@@ -11,7 +11,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
-COPY server ./server
+COPY backend ./backend
 USER node
 EXPOSE 3001
-CMD ["node", "server/index.js"]
+CMD ["node", "backend/src/index.js"]

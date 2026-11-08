@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
-import { attachRedisRooms } from '../server/redisRooms.js';
+import { attachRedisRooms } from '../backend/src/redisRooms.js';
 
 const server = createServer(express());
 const io = new Server(server, {

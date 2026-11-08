@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
-import { attachRooms, positionAt } from '../server/rooms.js';
+import { attachRooms, positionAt } from '../backend/src/rooms.js';
 
 let http, io, service, url, clients;
 const user = (name) => ({ id: randomUUID(), token: randomUUID() + randomUUID(), name });

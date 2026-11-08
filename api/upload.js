@@ -1,6 +1,6 @@
 import Redis from 'ioredis';
-import { isRoomMember } from '../server/redisRooms.js';
-import { uploadHandler } from '../server/uploads.js';
+import { isRoomMember } from '../backend/src/redisRooms.js';
+import { uploadHandler } from '../backend/src/uploads.js';
 
 let redis;
 export default function handler(request, response) {

@@ -1,4 +1,4 @@
-import { iceServers } from '../server/ice.js';
+import { iceServers } from '../backend/src/ice.js';
 
 export default async function handler(_request, response) {
   response.setHeader('Cache-Control', 'no-store');
