@@ -21,7 +21,6 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
-import { samples } from './lib';
 
 const categories = [
   {
