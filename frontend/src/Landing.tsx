@@ -335,12 +335,16 @@ function toggleDemo() {
                 onClick={() => setDemo(true)}
                 aria-label="Play a preview of Sintel"
               >
-                <span className="l-frame">
-                  <img
-                    src="/images/mountains.jpg"
-                    alt="A dramatic mountain peak rising into sunlit clouds"
-                  />
-                </span>
+            <span className="l-frame">
+              <video
+                src="/videos/fightclubclip.mp4"
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+              />
+            </span>
                 <span className="l-shade" />
                 <span className="l-top-bar">
                   <span>
@@ -707,13 +711,13 @@ function toggleDemo() {
         >
           <video
             ref={video}
-            src={samples[0].url}
+            src="/videos/fightclubclip.mp4"
             muted={muted}
             playsInline
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onError={() => setDemoError(true)}
-            poster="/images/mountains.jpg"
+            poster="/images/fightclubposter.jpg"
           />
           <div className="demo-actions">
             <button className="button secondary" onClick={toggleDemo}>
