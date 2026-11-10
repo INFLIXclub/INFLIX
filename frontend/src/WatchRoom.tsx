@@ -1,21 +1,17 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Copy,
   Crown,
   Film,
-  Headphones,
   Link2,
   ListMusic,
   ListPlus,
   LoaderCircle,
-  LockKeyhole,
   LogOut,
-  Maximize2,
   MessageCircle,
   Mic,
   MicOff,
-  MonitorPlay,
   MoreHorizontal,
   Music2,
   Phone,
@@ -26,14 +22,13 @@ import {
   ShieldCheck,
   Smile,
   Upload,
+  User,
   UserPlus,
   Users,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
@@ -50,14 +45,16 @@ import { embedFor } from './embeds';
 import { checkFile, fileKind, fileTitle, uploadMedia } from './uploads';
 import { chooseLocal, localUrl } from './localFiles';
 
-// Phones and small tablets show one part of the room at a time (see the room's mobile nav).
-const narrowQuery = '(max-width: 900px)';
-const onNarrowChange = (change: () => void) => {
-  const query = window.matchMedia(narrowQuery);
-  query.addEventListener('change', change);
-  return () => query.removeEventListener('change', change);
-};
-const isNarrow = () => window.matchMedia(narrowQuery).matches;
+// The four optional panels. None of them is ever open on arrival: the movie
+// owns the screen, and each of these is one dock press away when wanted.
+const panels = [
+  { id: 'chat', icon: MessageCircle, label: 'Chat' },
+  { id: 'video', icon: Video, label: 'Video' },
+  { id: 'queue', icon: ListMusic, label: 'Queue' },
+  { id: 'people', icon: Users, label: 'People' },
+] as const;
+
+type PanelId = (typeof panels)[number]['id'];
 
 export default function WatchRoom({
   room,
@@ -79,8 +76,7 @@ export default function WatchRoom({
   const isHost = room.hostId === identity.id;
   const canControl = connected && (isHost || room.everyoneControls);
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
-  const [panel, setPanel] = useState<'chat' | 'video' | 'queue' | 'people'>('chat');
-  const [mobileView, setMobileView] = useState<'watch' | 'chat' | 'people' | 'call'>('watch');
+  const [panel, setPanel] = useState<PanelId | null>(null);
   const [modal, setModal] = useState<'media' | 'settings' | 'leave' | 'close' | null>(null);
   const [mediaTab, setMediaTab] = useState<'link' | 'file' | 'local'>('link');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -94,7 +90,6 @@ export default function WatchRoom({
   const [formError, setFormError] = useState('');
   const [showReactions, setShowReactions] = useState(false);
   const [speakers, setSpeakers] = useState(true);
-  const [expandCall, setExpandCall] = useState(false);
   const [reactions, setReactions] = useState<{ id: string; emoji: string; name: string }[]>([]);
   const isYouTubeLink = !!youtubeId(mediaUrl.trim());
   // Plays in a site's own embedded player (YouTube, Vimeo, Facebook, Twitch).
@@ -148,16 +143,12 @@ export default function WatchRoom({
     const timers = noticeTimers.current;
     return () => timers.forEach(clearTimeout);
   }, []);
-  const narrow = useSyncExternalStore(onNarrowChange, isNarrow);
   const [fullscreen, setFullscreen] = useState(false);
-  const chatVisible = !fullscreen && (narrow ? mobileView === 'chat' : panel === 'chat');
+  const chatVisible = !fullscreen && panel === 'chat';
   const chatVisibleRef = useRef(chatVisible);
   chatVisibleRef.current = chatVisible;
   const [unread, setUnread] = useState(0);
-  const openChat = useCallback(() => {
-    setPanel('chat');
-    setMobileView('chat');
-  }, []);
+  const openChat = useCallback(() => setPanel('chat'), []);
   useEffect(() => {
     if (!chatVisible) return;
     setUnread(0);
@@ -236,12 +227,10 @@ export default function WatchRoom({
     setModal(null);
     setFormError('');
   }, []);
-  const current = room.playlist.find((m) => m.id === room.currentId);
   const online = room.participants.filter((p) => p.online).length;
-  const callCount = room.participants.filter((p) => p.inCall).length;
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [room.messages.length, panel, mobileView]);
+  }, [room.messages.length, panel]);
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const react = (reaction: { id: string; emoji: string; name: string }) => {
@@ -258,6 +247,16 @@ export default function WatchRoom({
       timers.forEach(clearTimeout);
     };
   }, []);
+  // Escape steps out of the panel — but never out from under an open dialog,
+  // and never while the movie owns the whole window.
+  useEffect(() => {
+    if (!panel) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && modal === null && !fullscreen) setPanel(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panel, modal, fullscreen]);
   async function action(event: string, data: unknown = {}) {
     try {
       await request(event, data);
@@ -355,21 +354,27 @@ export default function WatchRoom({
     setFormError('');
     setModal('media');
   };
-  const selectMobile = (view: typeof mobileView) => {
-    setMobileView(view);
-    if (view === 'chat' || view === 'people') setPanel(view);
-  };
   return (
-    <div className={`watch-app mobile-${mobileView} ${expandCall ? 'expanded-call' : ''}`}>
+    <div className={`watch-app ${panel ? 'with-panel' : ''}`}>
+      {/* Watch rooms are built for desktop screens. A smaller window gets a
+          quiet notice while the room itself stays connected underneath —
+          widen the window and the cinema is exactly where you left it. */}
+      <div className="desktop-gate" role="status">
+        <span className="gate-mark">INFLIX</span>
+        <h2>Made for bigger screens.</h2>
+        <p>
+          Watch rooms are designed for the whole view. Open INFLIX in a wider
+          desktop browser window to settle in — the movie is worth it.
+        </p>
+      </div>
       <header className="room-header">
-        <Brand onClick={() => setModal('leave')} />
-        <span className="header-separator" />
+        <Brand flat onClick={() => setModal('leave')} />
+        <span className="header-separator" aria-hidden="true" />
         <div className="room-heading">
           <span>{room.name}</span>
           <small>
-            <LockKeyhole size={11} />
-            Private room <i />
-            {online} {online === 1 ? 'person' : 'people'} here
+            <User size={11} />
+            {online} of 8
           </small>
         </div>
         <div className="room-header-actions">
@@ -398,7 +403,7 @@ export default function WatchRoom({
               onClick={() => setModal('settings')}
               aria-label="Room settings"
             >
-              <Settings2 size={20} />
+              <Settings2 size={19} />
             </button>
           )}
           <button
@@ -406,7 +411,7 @@ export default function WatchRoom({
             onClick={() => setModal('leave')}
             aria-label="Leave room"
           >
-            <LogOut size={19} />
+            <LogOut size={18} />
           </button>
         </div>
       </header>
@@ -416,129 +421,69 @@ export default function WatchRoom({
           Reconnecting… Your seat is saved. Playback will catch up when you’re back.
         </div>
       )}
-      <div className="room-layout">
-        <main className="watch-stage">
-          <div className="stage-topline">
-            <div className="stage-kicker">
-              <span className="live-dot" /> YOUR LITTLE CORNER OF THE INTERNET
-            </div>
-            <span className={`connection-pill ${connected ? '' : 'disconnected'}`}>
-              {connected ? <Wifi size={13} /> : <WifiOff size={13} />}
-              {connected ? 'Connected' : 'Reconnecting'}
-            </span>
-          </div>
-          <Player
-            room={room}
-            meId={identity.id}
-            isHost={isHost}
-            canControl={canControl}
-            canAdd={canAdd}
-            onAdd={add}
-            notify={notify}
-            onFullscreen={setFullscreen}
-            overlay={
-              <FullscreenChat
-                notices={notices}
-                dismiss={dismiss}
-                messages={room.messages}
-                meId={identity.id}
-                connected={connected}
-                reactions={reactions}
-                onSend={sendText}
-                onReact={(emoji) => void action('reaction:send', { emoji })}
-              />
-            }
-          />
-          <div className="now-playing">
-            <div>
-              <span className="eyebrow">{current ? 'NOW PLAYING' : 'MAKE YOURSELF AT HOME'}</span>
-              <h1>{current?.title || 'A good night starts with good company.'}</h1>
-              <p>
-                {current
-                  ? `${current.kind === 'audio' ? 'Shared listening' : 'Shared watching'} · ${room.everyoneControls ? 'Everyone has the remote' : 'The host has the remote'}`
-                  : 'Invite your people, pick something to watch, and settle in.'}
-              </p>
-            </div>
-            {canAdd && (
-              <button className="button dark-secondary small" onClick={add}>
-                <Plus size={16} />
-                <span>Add media</span>
-              </button>
-            )}
-          </div>
-          <div className="people-section">
-            <div className="people-section-heading">
-              <h2>
-                Your people <span>{online}</span>
-              </h2>
-              <div>
-                <span>{callCount ? `${callCount} in the call` : 'Better when you’re here'}</span>
+      <main className="watch-stage">
+        {/* Call sound lives here, always mounted, whether or not any panel is
+            open. The tiles in the Video panel play no sound, so nobody is
+            ever heard twice; these hidden ones are where voices come from. */}
+        <div className="call-audio-anchors" aria-hidden="true">
+          {room.participants.map((person) => tile(person))}
+        </div>
+        <Player
+          room={room}
+          meId={identity.id}
+          isHost={isHost}
+          canControl={canControl}
+          canAdd={canAdd}
+          onAdd={add}
+          notify={notify}
+          onFullscreen={setFullscreen}
+          overlay={
+            <FullscreenChat
+              notices={notices}
+              dismiss={dismiss}
+              messages={room.messages}
+              meId={identity.id}
+              connected={connected}
+              reactions={reactions}
+              onSend={sendText}
+              onReact={(emoji) => void action('reaction:send', { emoji })}
+            />
+          }
+        />
+      </main>
+      {/* One companion panel at a time, docked beside the movie. It stays
+          mounted once opened, so switching panels never disturbs playback. */}
+      <aside
+        className={`room-drawer ${panel ? 'open' : ''}`}
+        data-panel={panel ?? ''}
+        aria-hidden={!panel}
+        inert={!panel}
+      >
+        <div className="drawer-card">
+          <div className="drawer-head">
+            <div className="drawer-tabs" role="tablist" aria-label="Room panels">
+              {panels.map((tab) => (
                 <button
-                  className="icon-button"
-                  aria-label={
-                    expandCall ? 'Collapse participant videos' : 'Expand participant videos'
-                  }
-                  onClick={() => setExpandCall(!expandCall)}
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={panel === tab.id}
+                  className={panel === tab.id ? 'active' : ''}
+                  onClick={() => setPanel(tab.id)}
                 >
-                  <Maximize2 size={15} />
+                  <tab.icon size={15} />
+                  {tab.label}
+                  {tab.id === 'chat' && unread > 0 && (
+                    <small aria-label={`${unread} unread`}>{unread}</small>
+                  )}
                 </button>
-              </div>
+              ))}
             </div>
-            <div className="people-tiles">
-              {room.participants.map((person) => tile(person))}
-              {room.participants.length < 8 && (
-                <button className="invite-tile" onClick={onShare}>
-                  <span>
-                    <Plus size={20} />
-                  </span>
-                  <strong>Save someone a seat</strong>
-                  <small>Invite a friend</small>
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="room-small-note">
-            <ShieldCheck size={13} />
-            Just your people, your picks, and a little time together.
-          </div>
-        </main>
-        <aside className="room-sidebar">
-          <div className="sidebar-tabs" role="tablist" aria-label="Room panels">
             <button
-              role="tab"
-              aria-selected={panel === 'chat'}
-              className={panel === 'chat' ? 'active' : ''}
-              onClick={() => setPanel('chat')}
+              className="icon-button drawer-close"
+              onClick={() => setPanel(null)}
+              aria-label="Close panel"
             >
-              <MessageCircle size={16} />
-              Chat {unread > 0 && <small aria-label={`${unread} unread`}>{unread}</small>}
-            </button>
-            <button
-              role="tab"
-              aria-selected={panel === 'video'}
-              className={panel === 'video' ? 'active' : ''}
-              onClick={() => setPanel('video')}
-            >
-              <Video size={16} />
-              Video
-            </button>
-            <button
-              role="tab"
-              aria-selected={panel === 'queue'}
-              className={panel === 'queue' ? 'active' : ''}
-              onClick={() => setPanel('queue')}
-            >
-              <ListMusic size={17} />
-              Queue {room.playlist.length > 0 && <small>{room.playlist.length}</small>}
-            </button>
-            <button
-              role="tab"
-              aria-selected={panel === 'people'}
-              className={panel === 'people' ? 'active' : ''}
-              onClick={() => setPanel('people')}
-            >
-              <Users size={16} />
-              People
+              <X size={18} />
             </button>
           </div>
           {panel === 'chat' && (
@@ -622,12 +567,12 @@ export default function WatchRoom({
                     {sending ? <LoaderCircle size={17} className="spin" /> : <Send size={17} />}
                   </button>
                 </form>
-                <small>Good company. Great commentary.</small>
               </div>
             </div>
           )}
           {panel === 'video' && (
-            // Friends' cameras beside the movie. Their sound already plays from the main tiles.
+            // Friends' cameras beside the movie. Their sound already plays from
+            // the room's hidden anchors, so these tiles stay silent.
             <div className="video-panel" role="tabpanel">
               {room.participants.map((person) => tile(person, true))}
               {!call.inCall && (
@@ -641,66 +586,77 @@ export default function WatchRoom({
             <div className="queue-panel" role="tabpanel">
               <div className="panel-title">
                 <div>
-                  <h3>Tonight’s lineup</h3>
-                  <p>
-                    {room.playlist.length} {room.playlist.length === 1 ? 'moment' : 'moments'} worth
-                    sharing
-                  </p>
+                  <h3>
+                    Queue <span className="queue-count">({room.playlist.length})</span>
+                  </h3>
+                  <p>Shared watchlist for this room</p>
                 </div>
                 {canAdd && (
-                  <button className="icon-button" onClick={add} aria-label="Add media to queue">
-                    <Plus size={20} />
+                  <button className="button dark-secondary small" onClick={add}>
+                    <Plus size={15} />
+                    <span>Add media</span>
                   </button>
                 )}
               </div>
               {room.playlist.length ? (
                 <div className="queue-list">
-                  {room.playlist.map((media, i) => (
-                    <div
-                      className={`queue-item ${media.id === room.currentId ? 'current' : ''}`}
-                      key={media.id}
-                    >
-                      <span className="queue-number">
-                        {media.id === room.currentId ? (
-                          <span className="equalizer">
-                            <i />
-                            <i />
-                            <i />
-                          </span>
-                        ) : (
-                          String(i + 1).padStart(2, '0')
-                        )}
-                      </span>
-                      <button
-                        className="queue-select"
-                        disabled={!canControl}
-                        onClick={() => action('media:select', { id: media.id })}
+                  {room.playlist.map((media) => {
+                    // Real art where the source provides it (YouTube); a quiet
+                    // placeholder for everything else. Nothing is invented.
+                    const thumb = youtubeId(media.url)
+                      ? `https://i.ytimg.com/vi/${youtubeId(media.url)}/mqdefault.jpg`
+                      : null;
+                    return (
+                      <div
+                        className={`queue-item ${media.id === room.currentId ? 'current' : ''}`}
+                        key={media.id}
                       >
-                        <span className="queue-art">
-                          {media.kind === 'audio' ? <Music2 size={22} /> : <Film size={22} />}
-                        </span>
-                        <span>
-                          <strong>{media.title}</strong>
-                          <small>
-                            {media.id === room.currentId
-                              ? 'Now playing'
-                              : media.kind === 'audio'
-                                ? 'Audio'
-                                : 'Video'}
-                          </small>
-                        </span>
-                      </button>
-                      {canControl && (
                         <button
-                          className="icon-button"
-                          onClick={() => action('media:remove', { id: media.id })}
-                          aria-label={`Remove ${media.title}`}
+                          className="queue-select"
+                          disabled={!canControl}
+                          onClick={() => action('media:select', { id: media.id })}
                         >
-                          <X size={15} />
+                          <span className="queue-art">
+                            {media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
+                            {thumb && (
+                              <img
+                                src={thumb}
+                                alt=""
+                                loading="lazy"
+                                onError={(e) => e.currentTarget.remove()}
+                              />
+                            )}
+                            {media.id === room.currentId && (
+                              <span className="equalizer" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                            )}
+                          </span>
+                          <span className="queue-info">
+                            <strong>{media.title}</strong>
+                            <small>
+                              {media.id === room.currentId
+                                ? 'Now playing'
+                                : media.kind === 'audio'
+                                  ? 'Music'
+                                  : 'Video'}
+                            </small>
+                          </span>
                         </button>
-                      )}
-                    </div>
-                  ))}
+                        {canControl && (
+                          <button
+                            className="icon-button"
+                            onClick={() => action('media:remove', { id: media.id })}
+                            aria-label={`Remove ${media.title}`}
+                          >
+                            <X size={15} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="panel-empty">
@@ -719,11 +675,6 @@ export default function WatchRoom({
                   )}
                 </div>
               )}
-              <div className="queue-note">
-                <Link2 size={14} />
-                Direct video, audio, and live stream links.
-                <br />A shared queue for a shared good time.
-              </div>
             </div>
           )}
           {panel === 'people' && (
@@ -830,115 +781,91 @@ export default function WatchRoom({
               </div>
             </div>
           )}
-        </aside>
-      </div>
-      <footer className="call-bar">
-        <div className="call-bar-left">
-          <span className={`call-status-icon ${call.inCall ? 'active' : ''}`}>
-            <Headphones size={19} />
-          </span>
-          <div>
-            <strong>
-              {call.inCall ? 'You’re in the conversation' : 'A little face-to-face time?'}
-            </strong>
-            <small>
-              {call.inCall
-                ? `${callCount} ${callCount === 1 ? 'person' : 'people'} in the call`
-                : 'Join with your mic or camera.'}
-            </small>
-          </div>
         </div>
-        <div className="call-buttons">
+      </aside>
+      <nav className="room-dock" aria-label="Room controls">
+        <div className="dock-group">
+          {panels.map((p) => (
+            <button
+              key={p.id}
+              className={`dock-button ${panel === p.id ? 'active' : ''}`}
+              onClick={() => setPanel(panel === p.id ? null : p.id)}
+              aria-pressed={panel === p.id}
+              title={p.label}
+            >
+              <p.icon size={19} strokeWidth={1.75} />
+              <span>{p.label}</span>
+              {p.id === 'chat' && unread > 0 && (
+                <small className="dock-badge" aria-label={`${unread} unread`}>
+                  {unread > 9 ? '9+' : unread}
+                </small>
+              )}
+            </button>
+          ))}
+        </div>
+        <span className="dock-divider" aria-hidden="true" />
+        <div className="dock-group">
           <button
-            className={`call-control ${call.mic ? 'enabled' : ''}`}
+            className={`dock-icon ${call.mic ? 'on' : ''}`}
             onClick={call.toggleMic}
             disabled={call.busy || !connected}
-            aria-label={
-              call.mic ? 'Mute microphone' : call.inCall ? 'Unmute microphone' : 'Join voice call'
+            title={
+              call.mic
+                ? 'Mute microphone'
+                : call.inCall
+                  ? 'Unmute microphone'
+                  : 'Turn on your microphone to join'
             }
-            title={call.mic ? 'Mute microphone' : 'Turn on microphone'}
+            aria-label={
+              call.mic
+                ? 'Mute microphone'
+                : call.inCall
+                  ? 'Unmute microphone'
+                  : 'Join with your microphone'
+            }
           >
             {call.busy ? (
-              <LoaderCircle className="spin" size={20} />
+              <LoaderCircle className="spin" size={18} />
             ) : call.mic ? (
-              <Mic size={20} />
+              <Mic size={18} />
             ) : (
-              <MicOff size={20} />
+              <MicOff size={18} />
             )}
           </button>
           <button
-            className={`call-control ${call.camera ? 'enabled' : ''}`}
+            className={`dock-icon ${call.camera ? 'on' : ''}`}
             onClick={call.toggleCamera}
             disabled={call.busy || !connected}
+            title={call.camera ? 'Turn camera off' : 'Turn camera on'}
             aria-label={call.camera ? 'Turn camera off' : 'Turn camera on'}
           >
-            {call.camera ? <Video size={20} /> : <VideoOff size={20} />}
+            {call.camera ? <Video size={18} /> : <VideoOff size={18} />}
           </button>
           <button
-            className={`call-control speaker-control ${speakers ? '' : 'muted'}`}
+            className={`dock-icon ${speakers ? '' : 'muted'}`}
             onClick={() => setSpeakers(!speakers)}
+            title={speakers ? 'Mute call audio' : 'Unmute call audio'}
             aria-label={speakers ? 'Mute call audio' : 'Unmute call audio'}
           >
-            {speakers ? <Volume2 size={20} /> : <VolumeX size={20} />}
+            {speakers ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
-          <span className="call-divider" />
-          {call.inCall ? (
-            <button className="call-control end-call" onClick={call.leave} aria-label="Leave call">
-              <PhoneOff size={21} />
-            </button>
-          ) : (
-            <button
-              className="button call-join"
-              onClick={joinCall}
-              disabled={call.busy || !connected}
-            >
-              <Phone size={16} />
-              Join call
-            </button>
-          )}
         </div>
-        <div className="call-bar-right">
-          <span className="reaction-buttons">
-            {['❤️', '😂', '🍿'].map((emoji) => (
-              <button
-                key={emoji}
-                onClick={() => action('reaction:send', { emoji })}
-                aria-label={`React ${emoji}`}
-                disabled={!connected}
-              >
-                {emoji}
-              </button>
-            ))}
-          </span>
-          <span className="call-privacy">
-            <LockKeyhole size={12} />
-            Just us.
-          </span>
-        </div>
-      </footer>
-      <nav className="mobile-room-nav" aria-label="Room navigation">
-        {(
-          [
-            { id: 'watch', icon: MonitorPlay, label: 'Watch' },
-            { id: 'chat', icon: MessageCircle, label: 'Chat' },
-            { id: 'people', icon: Users, label: 'People' },
-            { id: 'call', icon: Video, label: 'Call' },
-          ] as const
-        ).map((item) => (
+        {call.inCall ? (
+          <button className="dock-call end" onClick={call.leave} title="Leave call">
+            <PhoneOff size={16} />
+            <span>Leave call</span>
+          </button>
+        ) : (
           <button
-            key={item.id}
-            className={mobileView === item.id ? 'active' : ''}
-            onClick={() => selectMobile(item.id)}
+            className="dock-call join"
+            onClick={joinCall}
+            disabled={call.busy || !connected}
+            title="Join the call"
           >
-            <item.icon size={20} />
-            {item.label}
-            {item.id === 'chat' && unread > 0 && (
-              <small className="nav-badge" aria-label={`${unread} unread`}>
-                {unread > 9 ? '9+' : unread}
-              </small>
-            )}
+            <Phone size={16} />
+            <span>Join call</span>
           </button>
-        ))}
+        )}
       </nav>
       {!fullscreen && <NoticeStack notices={notices} dismiss={dismiss} />}
       <div className="floating-reactions" aria-live="polite">

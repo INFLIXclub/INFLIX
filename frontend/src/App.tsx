@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Copy, Link2, LoaderCircle, LockKeyhole, Users } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Link2,
+  LoaderCircle,
+  LockKeyhole,
+  Users,
+} from 'lucide-react';
 import { Modal } from './components';
 import { callState, getIdentity, rememberIdentity, request, socket } from './lib';
 import type { Identity, Room } from './types';
@@ -8,14 +17,218 @@ import WatchRoom from './WatchRoom';
 
 const pathCode = () =>
   /^\/room\/([A-Z2-9]{6})\/?$/i.exec(location.pathname)?.[1].toUpperCase() || '';
+
+type EntryMode = 'create' | 'join';
+
+// Create and Join are pages now, reached through the same hand-rolled History
+// API the room deep links use. The URL decides everything outside a room: a
+// room code path is an invitation (the join page, code prefilled), /create
+// and /join are the entry pages, anything else is the landing.
+const pathScreen = (): EntryMode | null => {
+  const match = /^\/(create|join)\/?$/i.exec(location.pathname);
+  return match ? (match[1].toLowerCase() as EntryMode) : null;
+};
+
+const readRoute = (): { screen: EntryMode | null; code: string } => {
+  const code = pathCode();
+  if (code) return { screen: 'join', code };
+  return { screen: pathScreen(), code: '' };
+};
+
+// The join field takes a bare code or a pasted invitation link: a room path
+// in the value hands over its code, anything else keeps only the characters
+// a code can have.
+const sanitizeCode = (raw: string) => {
+  const linked = /\/room\/([A-Z2-9]{6})/i.exec(raw)?.[1];
+  if (linked) return linked.toUpperCase();
+  return raw.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6);
+};
+
+function EntryScreen({
+  mode,
+  name,
+  roomName,
+  code,
+  busy,
+  error,
+  connected,
+  onName,
+  onRoomName,
+  onCode,
+  onSubmit,
+  onSwitch,
+  onBack,
+}: {
+  mode: EntryMode;
+  name: string;
+  roomName: string;
+  code: string;
+  busy: boolean;
+  error: string;
+  connected: boolean;
+  onName: (value: string) => void;
+  onRoomName: (value: string) => void;
+  onCode: (value: string) => void;
+  onSubmit: (event: React.FormEvent) => void;
+  onSwitch: () => void;
+  onBack: () => void;
+}) {
+  const nameInput = useRef<HTMLInputElement>(null);
+
+  // A page, not an overlay: Esc walks you back, and the name field greets
+  // you focused — on arrival, and again when you flip between the two pages.
+  useEffect(() => {
+    nameInput.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onBack();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onBack, mode]);
+
+  // One composition, twice. A narrow column floats on the dark — a quiet
+  // mode switch, a single line of type, two pill fields, one action — and
+  // Create and Join share every measurement of it. Only the words and the
+  // second pill ever change, so flipping modes re-dresses one interface
+  // instead of building another. `key={mode}` replays the entrance so the
+  // change registers softly.
+  const create = mode === 'create';
+  return (
+    <main className="entry">
+      <div className="entry-light" aria-hidden="true" />
+      <button className="entry-back" type="button" onClick={onBack} aria-label="Back">
+        <ArrowLeft size={18} strokeWidth={1.75} />
+      </button>
+      <div className="entry-center">
+        <header className="entry-head">
+          <button className="entry-mark" type="button" onClick={onBack} aria-label="inflix home">
+            INFLIX
+          </button>
+          <p className="entry-switch">
+            {create ? (
+              <>
+                <span aria-current="page">Create</span>
+                <i aria-hidden="true" />
+                <button type="button" onClick={onSwitch}>
+                  Join
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={onSwitch}>
+                  Create
+                </button>
+                <i aria-hidden="true" />
+                <span aria-current="page">Join</span>
+              </>
+            )}
+          </p>
+        </header>
+        <div className="entry-stage" key={mode}>
+          <h1 className="entry-title">
+            {create ? (
+              <>
+                Good times start here<span className="entry-dot">.</span>
+              </>
+            ) : (
+              <>
+                Your people are waiting<span className="entry-dot">.</span>
+              </>
+            )}
+          </h1>
+          <p className="entry-sub">
+            {create
+              ? 'A private space for your favorite people.'
+              : 'Someone saved you a seat.'}
+          </p>
+          <form onSubmit={onSubmit}>
+            <label className="pill">
+              <input
+                ref={nameInput}
+                value={name}
+                onChange={(e) => onName(e.target.value)}
+                placeholder="Your name"
+                aria-label="Your name"
+                maxLength={24}
+                required
+                autoComplete="given-name"
+              />
+            </label>
+            {create ? (
+              <label className="pill">
+                <input
+                  value={roomName}
+                  onChange={(e) => onRoomName(e.target.value)}
+                  placeholder="Room name"
+                  aria-label="Room name"
+                  maxLength={48}
+                  required
+                />
+              </label>
+            ) : (
+              <label className="pill">
+                <input
+                  className="code-input"
+                  value={code}
+                  onChange={(e) => onCode(sanitizeCode(e.target.value))}
+                  placeholder="Room code"
+                  aria-label="Room code"
+                  minLength={6}
+                  maxLength={200}
+                  required
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </label>
+            )}
+            <p className="entry-hint">
+              {create
+                ? 'Only people you invite will find it.'
+                : 'Paste a room code or an invitation link.'}
+            </p>
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              className="button primary entry-cta"
+              type="submit"
+              disabled={busy || !connected}
+            >
+              {busy ? (
+                <LoaderCircle className="spin" size={16} />
+              ) : (
+                <>
+                  {connected ? (create ? 'Create my room' : 'Let me in') : 'Connecting…'}
+                  <ArrowRight size={16} />
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
+      <footer className="entry-foot">
+        <p className="entry-footnote">
+          <LockKeyhole size={12} />
+          Private room. No account. Just you and your people.
+        </p>
+      </footer>
+    </main>
+  );
+}
+
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(getIdentity);
   const [room, setRoom] = useState<Room | null>(null);
   const [connected, setConnected] = useState(socket.connected);
-  const [dialog, setDialog] = useState<'create' | 'join' | 'share' | null>(
-    pathCode() ? 'join' : null,
-  );
-  const [code, setCode] = useState(pathCode);
+  // `screen` owns the pre-room pages (null is the landing); `dialog` is only
+  // the share overlay now. Both start from the URL on a fresh load.
+  const [screen, setScreen] = useState<EntryMode | null>(() => readRoute().screen);
+  const [dialog, setDialog] = useState<'share' | null>(null);
+  const [code, setCode] = useState(() => readRoute().code);
   const [name, setName] = useState(identity.name);
   const [roomName, setRoomName] = useState('The good company club');
   const [busy, setBusy] = useState(false);
@@ -24,14 +237,39 @@ export default function App() {
   const [askLeave, setAskLeave] = useState(0);
   const activeCode = useRef('');
   const identityRef = useRef(identity);
+  // Where the landing was scrolled when an entry page opened, so Back can
+  // hand it back untouched.
+  const scrollMemo = useRef(0);
+  const previousScreen = useRef(screen);
   const notify = useCallback((message: string) => setToast(message), []);
   const closeDialog = useCallback(() => {
     setDialog(null);
     setError('');
   }, []);
+  const openEntry = useCallback((next: EntryMode) => {
+    scrollMemo.current = window.scrollY;
+    history.pushState({}, '', `/${next}`);
+    setScreen(next);
+    setError('');
+    window.scrollTo(0, 0);
+  }, []);
+  const closeEntry = useCallback(() => {
+    history.pushState({}, '', '/');
+    setScreen(null);
+    setError('');
+  }, []);
   useEffect(() => {
     identityRef.current = identity;
   }, [identity]);
+  // Returning to the landing from an entry page picks the scroll back up.
+  // Fresh loads and anything involving a room keep their own behavior.
+  useLayoutEffect(() => {
+    const was = previousScreen.current;
+    previousScreen.current = screen;
+    if (was !== null && screen === null && !room) {
+      window.scrollTo(0, scrollMemo.current);
+    }
+  }, [screen, room]);
   useEffect(() => {
     const connect = async () => {
       setConnected(true);
@@ -47,6 +285,7 @@ export default function App() {
           });
           activeCode.current = restore;
           setRoom(data.room);
+          setScreen(null);
           setDialog(null);
           return;
         } catch (e) {
@@ -63,7 +302,7 @@ export default function App() {
           }
           activeCode.current = '';
           setRoom(null);
-          setDialog('join');
+          setScreen('join');
           setError((e as Error).message);
           return;
         }
@@ -87,6 +326,7 @@ export default function App() {
     const ended = ({ message }: { message: string }) => {
       activeCode.current = '';
       setRoom(null);
+      setScreen(null);
       setDialog(null);
       history.pushState({}, '', '/');
       notify(message);
@@ -115,8 +355,12 @@ export default function App() {
     document.documentElement.dataset.theme = room ? 'dark' : 'light';
     document.title = room
       ? `${room.name} · inflix`
-      : 'inflix — A little closer, wherever you are.';
-  }, [room?.name, !!room]);
+      : screen === 'create'
+        ? 'Create a room · inflix'
+        : screen === 'join'
+          ? 'Join a room · inflix'
+          : 'inflix — A little closer, wherever you are.';
+  }, [room?.name, !!room, screen]);
   useEffect(() => {
     const pop = () => {
       // Back never drops anyone out of a room (stopping the movie and the call): stay, and ask.
@@ -125,11 +369,12 @@ export default function App() {
         setAskLeave((n) => n + 1);
         return;
       }
-      const next = pathCode();
-      if (next) {
-        setCode(next);
-        setDialog('join');
-      } else setDialog(null);
+      const next = readRoute();
+      if (next.code) setCode(next.code);
+      setScreen(next.screen);
+      setDialog(null);
+      setError('');
+      if (next.screen) window.scrollTo(0, 0);
     };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
@@ -138,14 +383,14 @@ export default function App() {
   useEffect(() => {
     if (room?.code && !history.state?.guard) history.pushState({ guard: true }, '', location.href);
   }, [room?.code]);
-  async function enter(event: React.FormEvent) {
+  async function enter(mode: EntryMode, event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
       const user = { ...identity, name: name.trim() };
       const result = await request<{ room: Room }>(
-        dialog === 'create' ? 'room:create' : 'room:join',
+        mode === 'create' ? 'room:create' : 'room:join',
         { identity: user, name: roomName.trim(), code: code.toUpperCase().trim() },
       );
       rememberIdentity(user);
@@ -153,6 +398,7 @@ export default function App() {
       setIdentity(user);
       activeCode.current = result.room.code;
       setRoom(result.room);
+      setScreen(null);
       history.pushState({}, '', `/room/${result.room.code}`);
       closeDialog();
       window.scrollTo(0, 0);
@@ -171,6 +417,7 @@ export default function App() {
     }
     activeCode.current = '';
     setRoom(null);
+    setScreen(null);
     history.pushState({}, '', '/');
   }
   async function copy(value: string, label: string) {
@@ -194,121 +441,33 @@ export default function App() {
           notify={notify}
         />
       ) : (
-        <Landing
-          onCreate={() => {
-            setError('');
-            setDialog('create');
-          }}
-          onJoin={() => {
-            setError('');
-            setDialog('join');
-          }}
-        />
-      )}
-      {(dialog === 'create' || dialog === 'join') && (
-        <Modal
-          title={dialog === 'create' ? 'Good times start here.' : 'Your people are waiting.'}
-          subtitle={
-            dialog === 'create'
-              ? 'Make a little space for your favorite people.'
-              : 'Grab a seat. You’re just a room code away.'
-          }
-          onClose={closeDialog}
-        >
-          <div className="entry-tabs">
-            <button
-              className={dialog === 'create' ? 'active' : ''}
-              onClick={() => {
-                setDialog('create');
-                setError('');
-              }}
-            >
-              Create a room
-            </button>
-            <button
-              className={dialog === 'join' ? 'active' : ''}
-              onClick={() => {
-                setDialog('join');
-                setError('');
-              }}
-            >
-              Join a room
-            </button>
+        <>
+          {/* The landing stays mounted underneath an entry page, so its scroll
+              and state survive the round trip; it is only hidden, never gone. */}
+          <div hidden={screen !== null}>
+            <Landing
+              onCreate={() => openEntry('create')}
+              onJoin={() => openEntry('join')}
+            />
           </div>
-          <form onSubmit={enter}>
-            <label>
-              Your name
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="What should we call you?"
-                maxLength={24}
-                required
-                autoComplete="given-name"
-              />
-            </label>
-            {dialog === 'create' ? (
-              <label>
-                Room name<span className="optional">Make it yours</span>
-                <input
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  maxLength={48}
-                  required
-                />
-              </label>
-            ) : (
-              <label>
-                Room code
-                <input
-                  className="code-input"
-                  value={code}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    const match = /\/room\/([A-Z2-9]{6})/i.exec(value);
-                    setCode(
-                      match
-                        ? match[1].toUpperCase()
-                        : value
-                            .replace(/[^a-z0-9]/gi, '')
-                            .toUpperCase()
-                            .slice(0, 6),
-                    );
-                  }}
-                  placeholder="ABC123"
-                  minLength={6}
-                  maxLength={200}
-                  required
-                  autoComplete="off"
-                />
-                <small>Paste a room code or an invitation link.</small>
-              </label>
-            )}
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="button primary wide" type="submit" disabled={busy || !connected}>
-              {busy ? (
-                <LoaderCircle className="spin" size={18} />
-              ) : (
-                <>
-                  {connected
-                    ? dialog === 'create'
-                      ? 'Create my room'
-                      : 'Let me in'
-                    : 'Connecting…'}
-                  <ArrowRight size={18} />
-                </>
-              )}
-            </button>
-          </form>
-          <div className="modal-footnote">
-            <LockKeyhole size={14} />
-            Private room. No account. Just you and your people.
-          </div>
-        </Modal>
+          {screen && (
+            <EntryScreen
+              mode={screen}
+              name={name}
+              roomName={roomName}
+              code={code}
+              busy={busy}
+              error={error}
+              connected={connected}
+              onName={setName}
+              onRoomName={setRoomName}
+              onCode={setCode}
+              onSubmit={(event) => enter(screen, event)}
+              onSwitch={() => openEntry(screen === 'create' ? 'join' : 'create')}
+              onBack={closeEntry}
+            />
+          )}
+        </>
       )}
       {dialog === 'share' && room && (
         <Modal

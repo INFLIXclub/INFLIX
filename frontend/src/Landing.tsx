@@ -8,7 +8,18 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowRight, ArrowUpRight, Pause, Play, Plus, Volume2, VolumeX } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Lock,
+  Maximize2,
+  Pause,
+  Play,
+  Plus,
+  Send,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { Brand, Modal } from './components';
 import { samples } from './lib';
 
@@ -39,21 +50,14 @@ const categories = [
   },
 ] as const;
 
-const features = [
-  { title: 'Perfectly in the moment', text: 'Play, pause and seek land for everyone at once.' },
-  { title: 'Chat, laugh, react', text: 'Live chat and quick reactions, right over the picture.' },
-  { title: 'See your people', text: 'Voice and video, whenever you’d like them.' },
-  { title: 'Your room. Your rules.', text: 'Private by default. Lock it whenever you want.' },
-];
-
 const steps = [
   {
-    title: 'Make room for good company.',
-    text: 'Give yourself a name and open your room. It’s your space, from the very first click.',
+    title: 'Open your room.',
+    text: 'Choose a name and your private screening room is ready before the popcorn is. It’s your space, from the very first click.',
   },
   {
-    title: 'Send a little “come over.”',
-    text: 'Share your room link or code. Your friends can hop in from wherever they are.',
+    title: 'Send the invitation.',
+    text: 'Share one link or a six-letter code. Your people step in from wherever they are, no account required.',
     note: 'One link. All your favorite people.',
   },
   {
@@ -87,10 +91,10 @@ const faqs = [
 ];
 
 const people = [
-  { name: 'You', initial: 'Yo', tone: 'peach' },
-  { name: 'Lelouch', initial: 'Le', tone: 'sage' },
-  { name: 'Yuuihci', initial: 'Yu', tone: 'lavender' },
-  { name: 'Light', initial: 'Li', tone: 'blue' },
+  { name: 'You', initial: 'Yo' },
+  { name: 'Lelouch', initial: 'Le' },
+  { name: 'Yuuihci', initial: 'Yu' },
+  { name: 'Light', initial: 'Li' },
 ];
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -99,7 +103,7 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
  * Scroll choreography, kept deliberately small:
  * - elements marked [data-reveal] get data-in="true" once, when they enter the viewport;
  * - elements marked [data-progress] get a --vp custom property (0 to 1) while on screen,
- *   which the stylesheet turns into parallax, scale and the word-by-word manifesto.
+ *   which the stylesheet turns into parallax, scale, the manifesto and the sync bars.
  * With reduced motion everything is shown immediately and nothing follows the scroll.
  */
 function useLandingMotion(root: RefObject<HTMLElement | null>) {
@@ -206,6 +210,8 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
   );
 }
 
+const delay = (n: number) => ({ '--d': n }) as CSSProperties;
+
 export default function Landing({
   onCreate,
   onJoin,
@@ -213,9 +219,8 @@ export default function Landing({
   onCreate: () => void;
   onJoin: () => void;
 }) {
+
   const root = useRef<HTMLDivElement>(null);
-  const heroActions = useRef<HTMLDivElement>(null);
-  const finale = useRef<HTMLElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const video = useRef<HTMLVideoElement>(null);
   const [tab, setTab] = useState(0);
@@ -224,31 +229,32 @@ export default function Landing({
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const [demoError, setDemoError] = useState(false);
-  const [dock, setDock] = useState(false);
   const selected = categories[tab];
 
-  useLandingMotion(root);
+useLandingMotion(root);
 
-  // Once the hero actions have scrolled away (and until the closing frame has them again),
-  // a small dock keeps Create and Join within reach.
-  useEffect(() => {
-    const hero = heroActions.current;
-    const last = finale.current;
-    if (!hero || !last || !('IntersectionObserver' in window)) return;
-    const seen = { hero: true, last: false };
-    const io = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === hero) seen.hero = entry.isIntersecting;
-        else seen.last = entry.isIntersecting;
-      }
-      setDock(!seen.hero && !seen.last);
-    });
-    io.observe(hero);
-    io.observe(last);
-    return () => io.disconnect();
-  }, []);
+// Progressive navbar scroll animation
+useEffect(() => {
+  const nav = root.current?.querySelector<HTMLElement>('.l-capsule');
+  if (!nav) return;
 
-  function toggleDemo() {
+  const update = () => {
+    const y = window.scrollY;
+    const h = window.innerHeight;
+
+    nav.classList.toggle('is-pill', y > h * 0.5);
+    nav.classList.toggle('is-join', y > h * 1.5);
+    nav.classList.toggle('is-create', y > h * 2.5);
+  };
+
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+
+  return () => window.removeEventListener('scroll', update);
+}, []);
+
+function toggleDemo() {
+
     const el = video.current;
     if (!el) return;
     if (el.paused) el.play().catch(() => setDemoError(true));
@@ -258,8 +264,8 @@ export default function Landing({
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const last = categories.length - 1;
     let next = index;
-    if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1;
-    else if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = index === last ? 0 : index + 1;
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = index === 0 ? last : index - 1;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = last;
     else return;
@@ -270,15 +276,27 @@ export default function Landing({
 
   return (
     <div className="landing" ref={root}>
-      <header className="l-top">
+      {/* The only navigation: a floating glass capsule with the two actions. */}
+      <header className="l-capsule">
         <Brand onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
+        <button className="button secondary" onClick={onJoin}>
+          Join a room
+        </button>
+        <button className="button primary" onClick={onCreate}>
+          Create a room <ArrowUpRight size={16} />
+        </button>
       </header>
+
       <main>
+        {/* 1. Hero: a projector in the dark */}
         <section className="l-hero" data-progress="exit">
+          <div className="l-hero-bg" aria-hidden="true">
+            <img src="/images/cinema.jpg" alt="" />
+          </div>
           <div className="l-hero-in">
-            <div className="eyebrow l-kicker">
-              <span className="live-dot" /> A little closer, wherever you are
-            </div>
+            <span className="l-pill l-glass">
+              <span className="live-dot" /> The private cinema for you and your people
+            </span>
             <h1 className="l-h1" aria-label="Different places. Same moment.">
               <span className="l-line" aria-hidden="true">
                 <Words text="Different places." />
@@ -288,162 +306,339 @@ export default function Landing({
               </span>
             </h1>
             <p className="l-sub">
-              Your favorite movies, music, and people. All together in one little room.
+              Watch together. Listen together. Be together, in perfect sync, from anywhere in the
+              world.
             </p>
-            <div className="l-actions" ref={heroActions}>
+            <div className="l-actions">
               <Actions onCreate={onCreate} onJoin={onJoin} />
             </div>
           </div>
+          <div className="l-hero-chip l-glass" aria-hidden="true">
+            <span className="live-dot" /> No tickets. No distance. Just INFLIX.
+          </div>
         </section>
 
-        <section className="l-stage" data-progress aria-label="A look inside a room">
-          <div className="l-stage-in">
-            <button
-              className="l-screen"
-              onClick={() => setDemo(true)}
-              aria-label="Play a preview of Sintel"
-            >
-              <span className="l-frame">
-                <img
-                  src="/images/mountains.jpg"
-                  alt="A dramatic mountain peak rising into sunlit clouds"
-                />
-              </span>
-              <span className="l-shade" />
-              <span className="l-live">
-                <span className="live-dot" /> In sync
-              </span>
-              <span className="l-room">Friday, with the favorites</span>
-              <span className="l-play">
-                <Play size={28} fill="currentColor" />
-              </span>
-              <span className="l-cap">
-                <strong>A little escape</strong>
-                <small>A big world. Better together.</small>
-              </span>
-              <span className="l-time">
-                02:34 <span>/ 14:48</span>
-              </span>
-              <span className="l-bar">
-                <i />
-                <b />
-              </span>
-            </button>
-            <div className="l-people" aria-hidden="true">
+        {/* 2. The room, in layers */}
+        <section className="l-showcase" data-progress aria-label="A look inside a room">
+          <div className="l-head" data-reveal>
+            <span className="l-kick">The room</span>
+            <h2 className="l-h2">Your own private screening room.</h2>
+            <p className="l-lede">
+              One picture, one clock, one conversation. Everything you need to watch together, and
+              nothing you don’t.
+            </p>
+          </div>
+          <div className="l-rig">
+            <div className="l-rig-main">
+              <button
+                className="l-screen"
+                onClick={() => setDemo(true)}
+                aria-label="Play a preview of Sintel"
+              >
+                <span className="l-frame">
+                  <img
+                    src="/images/mountains.jpg"
+                    alt="A dramatic mountain peak rising into sunlit clouds"
+                  />
+                </span>
+                <span className="l-shade" />
+                <span className="l-top-bar">
+                  <span>
+                    <strong>Friday, with the favorites</strong>
+                    <small>
+                      <Lock size={11} /> Private room
+                    </small>
+                  </span>
+                  <span className="l-code-chip">KR7 M2Q</span>
+                </span>
+                <span className="l-play l-glass">
+                  <Play size={24} fill="currentColor" />
+                </span>
+                <span className="l-cap">
+                  <strong>A little escape</strong>
+                  <small>A big world. Better together.</small>
+                </span>
+                <span className="l-controls">
+                  <Play size={15} fill="currentColor" />
+                  <span className="l-bar">
+                    <i />
+                    <b />
+                  </span>
+                  <span className="l-time">
+                    02:34 <span>/ 14:48</span>
+                  </span>
+                  <Volume2 size={15} />
+                  <Maximize2 size={15} />
+                </span>
+              </button>
+            </div>
+            <aside className="l-rig-chat l-glass" aria-hidden="true">
+              <div className="l-rig-tabs">
+                <b>Chat</b>
+                <span>Video</span>
+                <span>Queue</span>
+              </div>
+              <div className="l-rig-msgs">
+                <p>
+                  <em>Lelouch</em>
+                  Are you serious right now bruuh? 💀
+                </p>
+                <p>
+                  <em>Yuuihci</em>
+                  Freaking INFLIX is crazy
+                </p>
+                <p className="own">
+                  <em>You</em>
+                  Alright man I gotchu
+                </p>
+              </div>
+              <div className="l-rig-compose">
+                <span>you got live chat here...</span>
+                <i>
+                  <Send size={13} />
+                </i>
+              </div>
+            </aside>
+            <div className="l-rig-people" aria-hidden="true">
               {people.map((person, i) => (
-                <span className={`l-tile ${person.tone} ${i === 0 ? 'l-you' : ''}`} key={person.name}>
+                <span className={`l-tile ${i === 0 ? 'l-you' : ''}`} key={person.name}>
                   {person.initial}
                   <small>{person.name}</small>
                 </span>
               ))}
             </div>
-            <div className="l-chat" aria-hidden="true" data-reveal style={{ '--d': 6 } as CSSProperties}>
-              <span className="l-chat-av sage">Le</span>
-              <div className="l-chat-bubble">
-                <strong>Lelouch</strong>
-                <p>Okay, everyone ready?</p>
-              </div>
+            <div className="l-rig-toast l-glass" aria-hidden="true">
+              <span className="live-dot" /> Light joined the call
             </div>
           </div>
         </section>
 
-        <section className="l-features content-width" aria-label="What a room gives you">
-          <ul>
-            {features.map((feature, i) => (
-              <li key={feature.title} data-reveal style={{ '--d': i } as CSSProperties}>
-                <p className="l-feat-t">{feature.title}</p>
-                <p className="l-feat-p">{feature.text}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-
+        {/* 3. A single line, lit word by word */}
         <section className="l-manifesto content-width" data-progress>
           <p className="l-statement">
             <Lit text="Distance shouldn’t get the best seat." />
           </p>
         </section>
 
-        <section className="l-how content-width" id="how-it-works">
-          <div className="l-sticky" data-reveal>
-            <span className="eyebrow l-eyebrow">Less setup. More together.</span>
+        {/* 4. How it works: large numerals, alternating sides */}
+        <section className="l-steps content-width" id="how-it-works">
+          <div className="l-head" data-reveal>
+            <span className="l-kick">Less setup. More together.</span>
             <h2 className="l-h2">Three steps. A whole lot closer.</h2>
             <p className="l-lede">
               No downloads. No “what’s your password?” Just send the link and settle in.
             </p>
           </div>
-          <ol className="l-steps">
-            {steps.map((step, i) => (
-              <li className="l-row" key={step.title} data-reveal>
-                <span className="l-num">0{i + 1}</span>
-                <div>
-                  <h3>{step.title}</h3>
-                  <p>{step.text}</p>
-                  {i === 0 ? (
-                    <button className="l-link" onClick={onCreate}>
-                      Create your room <ArrowRight size={16} />
-                    </button>
-                  ) : (
-                    <span className="l-note">{step.note}</span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
+          {steps.map((step, i) => (
+            <article
+              className="l-s"
+              key={step.title}
+              data-side={i % 2 ? 'r' : 'l'}
+              data-progress
+            >
+              <span className="l-s-n" aria-hidden="true">
+                0{i + 1}
+              </span>
+              <div className="l-s-t" data-reveal>
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+                {i === 0 ? (
+                  <button className="button secondary small" onClick={onCreate}>
+                    Create your room <ArrowRight size={15} />
+                  </button>
+                ) : (
+                  <span className="l-note">{step.note}</span>
+                )}
+              </div>
+            </article>
+          ))}
         </section>
 
+        {/* 5. In sync: two screens, one clock */}
+        <section className="l-sync content-width" data-progress>
+          <div className="l-sync-copy" data-reveal>
+            <span className="l-kick">Perfectly in the moment</span>
+            <h2 className="l-h2">One heartbeat. Every screen.</h2>
+            <p className="l-lede">
+              Play, pause and seek land for everyone at once, so the laugh, the gasp and the silence
+              arrive together.
+            </p>
+          </div>
+          <div className="l-sync-art" aria-hidden="true">
+            <div className="l-dev l-laptop">
+              <div className="l-dev-screen">
+                <img src="/images/adventure.jpg" alt="" loading="lazy" />
+                <span className="l-dev-bar">
+                  <i />
+                </span>
+                <span className="l-dev-time">12:48</span>
+              </div>
+            </div>
+            <div className="l-dev l-phone">
+              <div className="l-dev-screen">
+                <img src="/images/adventure.jpg" alt="" loading="lazy" />
+                <span className="l-dev-bar">
+                  <i />
+                </span>
+                <span className="l-dev-time">12:48</span>
+              </div>
+            </div>
+            <span className="l-sync-pill l-glass">
+              <span className="live-dot" /> In sync
+            </span>
+          </div>
+        </section>
+
+        {/* 6. Moments: a large selector beside one image */}
         <section className="l-moments content-width" id="made-for-you">
-          <div className="l-moments-head" data-reveal>
-            <span className="eyebrow l-eyebrow">It’s not just what you watch</span>
+          <div className="l-head" data-reveal>
+            <span className="l-kick">It’s not just what you watch</span>
             <h2 className="l-h2">It’s who you share it with.</h2>
           </div>
-          <div className="l-tabs" role="tablist" aria-label="Ways to spend time together">
-            {categories.map((c, i) => (
-              <button
-                key={c.name}
-                id={`moment-tab-${i}`}
-                role="tab"
-                aria-selected={tab === i}
-                aria-controls="moment-panel"
-                tabIndex={tab === i ? 0 : -1}
-                ref={(node) => {
-                  tabRefs.current[i] = node;
-                }}
-                onClick={() => setTab(i)}
-                onKeyDown={(event) => onTabKey(event, i)}
+          <div className="l-mgrid">
+            <div className="l-sel" role="tablist" aria-label="Ways to spend time together">
+              {categories.map((c, i) => (
+                <button
+                  key={c.name}
+                  className="l-sel-tab"
+                  id={`moment-tab-${i}`}
+                  role="tab"
+                  aria-selected={tab === i}
+                  aria-controls="moment-panel"
+                  tabIndex={tab === i ? 0 : -1}
+                  ref={(node) => {
+                    tabRefs.current[i] = node;
+                  }}
+                  onClick={() => setTab(i)}
+                  onKeyDown={(event) => onTabKey(event, i)}
+                >
+                  <span className="l-sel-n" aria-hidden="true">
+                    0{i + 1}
+                  </span>
+                  {c.name}
+                </button>
+              ))}
+            </div>
+            <div className="l-view" data-progress>
+              {categories.map((c, i) => (
+                <div className="l-view-img" data-on={tab === i} key={c.image}>
+                  <img src={`/images/${c.image}.jpg`} alt={tab === i ? c.alt : ''} loading="lazy" />
+                </div>
+              ))}
+              <div
+                className="l-view-copy l-glass"
+                id="moment-panel"
+                role="tabpanel"
+                aria-labelledby={`moment-tab-${tab}`}
+                key={tab}
               >
-                {c.name}
-              </button>
-            ))}
-          </div>
-          <div
-            className="l-panel"
-            id="moment-panel"
-            role="tabpanel"
-            aria-labelledby={`moment-tab-${tab}`}
-            data-progress
-          >
-            {categories.map((c, i) => (
-              <div className="l-panel-img" data-on={tab === i} key={c.image}>
-                <img src={`/images/${c.image}.jpg`} alt={tab === i ? c.alt : ''} loading="lazy" />
+                <span className="l-kick">{selected.tag}</span>
+                <h3>{selected.title}</h3>
+                <p>{selected.text}</p>
+                <button className="button primary small" onClick={onCreate}>
+                  Get everyone together <ArrowUpRight size={15} />
+                </button>
               </div>
-            ))}
-            <div className="l-panel-copy" key={tab}>
-              <span className="eyebrow">{selected.tag}</span>
-              <h3>{selected.title}</h3>
-              <p>{selected.text}</p>
-              <button className="button secondary" onClick={onCreate}>
-                Get everyone together <ArrowUpRight size={17} />
-              </button>
             </div>
           </div>
         </section>
 
+        {/* 7. Together: chat, laughter and reactions over the music image */}
+        <section className="l-together" data-progress>
+          <div className="l-together-bg" aria-hidden="true">
+            <img src="/images/music.jpg" alt="" loading="lazy" />
+          </div>
+          <div className="l-together-in content-width">
+            <div className="l-together-copy" data-reveal>
+              <span className="l-kick">Chat, laugh, react</span>
+              <h2 className="l-h2">Hear the laugh. Catch the reaction.</h2>
+              <p className="l-lede">
+                Live chat, quick reactions and voice or video whenever you want them, right over the
+                picture.
+              </p>
+            </div>
+            <div className="l-talk" aria-hidden="true">
+              <p className="l-bub l-glass" data-reveal style={delay(0)}>
+                <em>Lelouch</em>Okay, everyone ready?
+              </p>
+              <p className="l-bub l-glass r" data-reveal style={delay(2)}>
+                <em>Light</em>Three. Two. One. Play.
+              </p>
+              <p className="l-bub l-glass" data-reveal style={delay(4)}>
+                <em>Yuuihci</em>That ending. I need a minute.
+              </p>
+              <span className="l-chip l-glass c1" data-reveal style={delay(5)}>
+                🍿
+              </span>
+              <span className="l-chip l-glass c2" data-reveal style={delay(6)}>
+                🔥
+              </span>
+              <span className="l-chip l-glass c3" data-reveal style={delay(7)}>
+                ❤️
+              </span>
+              <span className="l-voice l-glass" data-reveal style={delay(8)}>
+                <span className="live-dot" /> 3 in the call
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* 8. Private: the host's controls */}
+        <section className="l-private content-width">
+          <div className="l-private-copy" data-reveal>
+            <span className="l-kick">Your room. Your rules.</span>
+            <h2 className="l-h2">Private by design. Yours to command.</h2>
+            <p className="l-lede">
+              Rooms have no public listing. Lock the door, choose who holds the remote, and decide
+              who stays.
+            </p>
+            <p className="l-triplet">
+              No sign-up.
+              <br />
+              No listing.
+              <br />
+              No strangers.
+            </p>
+          </div>
+          <div className="l-host l-glass" aria-hidden="true" data-reveal style={delay(1)}>
+            <div className="l-host-top">
+              <span>
+                <small>Room code</small>
+                <strong>KR7 M2Q</strong>
+              </span>
+              <span className="l-pill l-glass">
+                <Lock size={13} /> Locked
+              </span>
+            </div>
+            <div className="l-host-row">
+              <span>
+                <b>Everyone gets the remote</b>
+                <small>Let friends play, pause and choose media.</small>
+              </span>
+              <i className="l-sw" />
+            </div>
+            <div className="l-host-row">
+              <span>
+                <b>Lock the room</b>
+                <small>Keep new guests out. Friends keep their seat.</small>
+              </span>
+              <i className="l-sw on" />
+            </div>
+            <div className="l-host-row">
+              <span>
+                <b>Queue access</b>
+                <small>Let someone add to tonight’s lineup.</small>
+              </span>
+              <i className="l-sw on" />
+            </div>
+          </div>
+        </section>
+
+        {/* 9. Questions */}
         <section className="l-faq content-width" id="questions">
-          <div className="l-sticky" data-reveal>
-            <span className="eyebrow l-eyebrow">A few things, before play</span>
+          <div className="l-head" data-reveal>
+            <span className="l-kick">A few things, before play</span>
             <h2 className="l-h2">Glad you asked.</h2>
-            <p className="l-lede">Less wondering. More time with your people.</p>
           </div>
           <div className="l-faq-list">
             {faqs.map(([question, answer], i) => (
@@ -466,48 +661,38 @@ export default function Landing({
           </div>
         </section>
 
-        <section className="l-finale" ref={finale} data-progress>
-          <div className="l-finale-card">
-            <div className="l-finale-bg">
-              <img src="/images/mountains.jpg" alt="" loading="lazy" />
+        {/* 10. The ending: one image, one message, one signature */}
+        <section className="l-finale" data-progress>
+          <div className="l-finale-bg" aria-hidden="true">
+            <img src="/images/adventure.jpg" alt="" loading="lazy" />
+          </div>
+          <div className="l-finale-in">
+            <span className="l-pill l-glass" data-reveal>
+              Tonight, together
+            </span>
+            <h2 className="l-finale-h">
+              <span data-reveal style={delay(0)}>
+                Your people.
+              </span>{' '}
+              <span data-reveal style={delay(1)}>
+                One room.
+              </span>{' '}
+              <span data-reveal style={delay(2)}>
+                Tonight.
+              </span>
+            </h2>
+            <p className="l-finale-p" data-reveal style={delay(3)}>
+              Open a room in seconds. No sign-up. No fuss. Just press play.
+            </p>
+            <div className="l-actions" data-reveal style={delay(4)}>
+              <Actions onCreate={onCreate} onJoin={onJoin} />
             </div>
-            <div className="l-finale-copy">
-              <div className="eyebrow l-kicker" style={{ animation: 'none' }}>
-                The distance can wait.
-              </div>
-              <h2 className="l-finale-h">
-                <span data-reveal style={{ '--d': 0 } as CSSProperties}>
-                  Your people.
-                </span>{' '}
-                <span data-reveal style={{ '--d': 1 } as CSSProperties}>
-                  One room.
-                </span>{' '}
-                <span data-reveal style={{ '--d': 2 } as CSSProperties}>
-                  A really good time.
-                </span>
-              </h2>
-              <div className="l-actions" data-reveal style={{ '--d': 4 } as CSSProperties}>
-                <Actions onCreate={onCreate} onJoin={onJoin} />
-              </div>
-              <p className="l-finale-note">No sign-up. No fuss. Just press play.</p>
-            </div>
+          </div>
+          <div className="l-sign" aria-hidden="true">
+            INFLIX
           </div>
         </section>
       </main>
-
-      <footer className="l-foot content-width">
-        <Brand onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
-        <span>A little closer, wherever you are.</span>
-      </footer>
-
-      <div className="l-dock" data-on={dock} inert={!dock}>
-        <button className="button primary" onClick={onCreate}>
-          Create a room <ArrowUpRight size={16} />
-        </button>
-        <button className="button secondary" onClick={onJoin}>
-          Join a room
-        </button>
-      </div>
 
       {demo && (
         <Modal

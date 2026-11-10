@@ -912,30 +912,8 @@ export default function Player({
             Tap for sound
           </button>
         )}
-        {media && (
-          <span className="player-sync">
-            <span className="live-dot" />
-            {loading ? 'BUFFERING' : 'SHARED PLAYBACK'}
-          </span>
-        )}
       </div>
       <div className="player-controls">
-        <input
-          className="seek-bar"
-          aria-label="Seek for everyone"
-          type="range"
-          min="0"
-          max={Number.isFinite(duration) && duration > 0 ? duration : 1}
-          step="0.1"
-          value={Math.min(currentTime, Number.isFinite(duration) && duration > 0 ? duration : 1)}
-          disabled={!media || !canControl || !Number.isFinite(duration)}
-          onChange={(e) => seek(Number(e.target.value))}
-          style={
-            {
-              '--progress': `${duration > 0 && Number.isFinite(duration) ? (currentTime / duration) * 100 : 0}%`,
-            } as React.CSSProperties
-          }
-        />
         <div className="control-row">
           <button
             className="icon-button"
@@ -944,9 +922,9 @@ export default function Player({
             disabled={!media || (!canControl && !blocked)}
           >
             {playback.playing ? (
-              <Pause size={20} fill="currentColor" />
+              <Pause size={19} fill="currentColor" />
             ) : (
-              <Play size={20} fill="currentColor" />
+              <Play size={19} fill="currentColor" />
             )}
           </button>
           <button
@@ -955,7 +933,7 @@ export default function Player({
             onClick={() => skip(-5)}
             disabled={!media || !canControl || !Number.isFinite(duration)}
           >
-            <RotateCcw size={18} />
+            <RotateCcw size={17} />
             <span>5</span>
           </button>
           <button
@@ -964,7 +942,7 @@ export default function Player({
             onClick={() => skip(5)}
             disabled={!media || !canControl || !Number.isFinite(duration)}
           >
-            <RotateCw size={18} />
+            <RotateCw size={17} />
             <span>5</span>
           </button>
           <button
@@ -976,14 +954,14 @@ export default function Player({
               room.playlist.findIndex((m) => m.id === room.currentId) >= room.playlist.length - 1
             }
           >
-            <SkipForward size={18} />
+            <SkipForward size={17} />
           </button>
           <button
             className="icon-button"
             aria-label={muted ? 'Unmute media' : 'Mute media'}
             onClick={() => setMuted(!muted)}
           >
-            {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
+            {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
           <input
             className="volume-slider"
@@ -1002,10 +980,22 @@ export default function Player({
             {time(currentTime)}
             <span> / {duration === Infinity ? 'LIVE' : time(duration)}</span>
           </span>
-          <div className="control-spacer" />
-          <span className="host-control-hint">
-            {room.everyoneControls ? 'Everyone can control' : 'Host controls playback'}
-          </span>
+          <input
+            className="seek-bar"
+            aria-label="Seek for everyone"
+            type="range"
+            min="0"
+            max={Number.isFinite(duration) && duration > 0 ? duration : 1}
+            step="0.1"
+            value={Math.min(currentTime, Number.isFinite(duration) && duration > 0 ? duration : 1)}
+            disabled={!media || !canControl || !Number.isFinite(duration)}
+            onChange={(e) => seek(Number(e.target.value))}
+            style={
+              {
+                '--progress': `${duration > 0 && Number.isFinite(duration) ? (currentTime / duration) * 100 : 0}%`,
+              } as React.CSSProperties
+            }
+          />
           <select
             className="speed-select"
             aria-label="Playback speed for everyone"
@@ -1042,7 +1032,7 @@ export default function Player({
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             onClick={fullscreen}
           >
-            {isFullscreen ? <Minimize2 size={19} /> : <Maximize2 size={19} />}
+            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           </button>
         </div>
       </div>
