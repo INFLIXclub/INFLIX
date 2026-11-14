@@ -1,6 +1,6 @@
 // Minimal wrapper around the YouTube IFrame Player API so the shared player can
 // drive a YouTube video with the same sync logic it uses for <video>.
-import type { Engine } from './types';
+import type { DisplayMode, Engine } from './types';
 
 type YTPlayer = {
   playVideo(): void;
@@ -15,6 +15,7 @@ type YTPlayer = {
   setVolume(volume: number): void;
   unloadModule(name: string): void;
   getAvailableQualityLevels?(): string[];
+  getPlaybackQuality?(): string;
   mute(): void;
   unMute(): void;
   destroy(): void;
@@ -54,7 +55,7 @@ const QUALITY_HEIGHT: Record<string, number> = {
   hd1440: 1440,
   hd1080: 1080,
   hd720: 720,
-  large: 360,
+  large: 480,
 };
 
 const hosts = /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/i;
@@ -94,27 +95,79 @@ export function youtubeError(code: number) {
   return 'This YouTube video couldn’t load. Try again or pick another video.';
 }
 
+
 let api: Promise<YTNamespace> | undefined;
-function loadYouTube() {
-  api ??= new Promise<YTNamespace>((resolve, reject) => {
-    if (window.YT?.Player) return resolve(window.YT);
+
+function loadYouTube(): Promise<YTNamespace> {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (api) return api;
+
+  api = new Promise<YTNamespace>((resolve, reject) => {
     const previous = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      previous?.();
-      resolve(window.YT!);
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src*="youtube.com/iframe_api"]',
+    );
+
+    let settled = false;
+
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      existingScript?.removeEventListener('error', handleError);
     };
-    const script = document.createElement('script');
-    script.src = 'https://www.youtube.com/iframe_api';
-    script.async = true;
-    script.onerror = () => {
+
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       api = undefined;
-      script.remove();
       reject(new Error('YouTube could not load.'));
     };
-    document.head.append(script);
+
+    const succeed = () => {
+      if (settled) return;
+
+      if (!window.YT?.Player) {
+        fail();
+        return;
+      }
+
+      settled = true;
+      cleanup();
+      resolve(window.YT);
+    };
+
+    const handleReady = () => {
+      try {
+        previous?.();
+      } catch (error) {
+        console.error('Previous YouTube API callback failed:', error);
+      } finally {
+        succeed();
+      }
+    };
+
+    function handleError() {
+      fail();
+    }
+
+    const timeout = window.setTimeout(fail, 15_000);
+
+    window.onYouTubeIframeAPIReady = handleReady;
+
+    if (existingScript) {
+      existingScript.addEventListener('error', handleError, { once: true });
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = handleError;
+      document.head.append(script);
+    }
   });
+
   return api;
 }
+
 
 export type YouTubeEngine = Engine & { destroy(): void };
 
@@ -153,25 +206,57 @@ export async function createYouTubeEngine(
   // The room's speed. YouTube resets to 1x whenever it (re)loads the video, so it's re-applied.
   let desiredRate = 1;
   // This viewer's quality; 'auto' leaves the frame at the player's own size.
-  let desiredQuality = 'auto';
-  let qualityTimer: number | undefined;
-  const fit = () => {
-    if (!host.clientWidth || !host.clientHeight) return;
-    // The picture, as large as fits in the player.
-    const height = Math.min(host.clientHeight, host.clientWidth / aspect),
-      width = height * aspect;
-    clip.style.width = `${width}px`;
-    clip.style.height = `${height}px`;
-    clip.style.left = `${(host.clientWidth - width) / 2}px`;
-    clip.style.top = `${(host.clientHeight - height) / 2}px`;
-    const target = QUALITY_HEIGHT[desiredQuality];
-    const scale = target ? target / (height * devicePixelRatio) : 1;
-    // Room above and below the picture for YouTube's own things, at the size it draws them.
-    const margin = Math.max(110, height * scale * 0.2);
-    frame.style.width = `${width * scale}px`;
-    frame.style.height = `${height * scale + 2 * margin}px`;
-    frame.style.transform = `scale(${1 / scale}) translateY(${-margin}px)`;
-  };
+let desiredQuality = 'auto';
+const displayMode = { current: 'fill' as DisplayMode };
+let qualityTimer: number | undefined;
+
+const fit = () => {
+  const containerWidth = host.clientWidth;
+  const containerHeight = host.clientHeight;
+  if (!containerWidth || !containerHeight) return;
+
+  let width: number;
+  let height: number;
+
+  switch (displayMode.current) {
+    case 'fit':
+    case 'original': {
+      // YouTube: show the complete video, centered, without cropping.
+      // Original uses Fit because YouTube does not expose reliable native dimensions.
+      width = Math.min(containerWidth, containerHeight * aspect);
+      height = width / aspect;
+      break;
+    }
+
+    case 'fill':
+    default: {
+      width = Math.max(containerWidth, containerHeight * aspect);
+      height = width / aspect;
+      break;
+    }
+  }
+
+  clip.style.width = `${containerWidth}px`;
+  clip.style.height = `${containerHeight}px`;
+  clip.style.left = '0px';
+  clip.style.top = '0px';
+
+const qualityScale = QUALITY_HEIGHT[desiredQuality]
+  ? QUALITY_HEIGHT[desiredQuality] / (height * devicePixelRatio)
+  : 1;
+
+// Keep the hidden YouTube interface outside the visible picture.
+const margin = Math.max(110, height * 0.2);
+
+frame.style.width = `${width * qualityScale}px`;
+frame.style.height = `${(height + 2 * margin) * qualityScale}px`;
+
+const offsetX = (containerWidth - width) / 2;
+const offsetY = (containerHeight - height) / 2 - margin;
+
+frame.style.transform =
+  `translate(${offsetX}px, ${offsetY}px) scale(${1 / qualityScale})`;
+};
   const resized = new ResizeObserver(fit);
   resized.observe(host);
   fetch(
@@ -344,6 +429,11 @@ export async function createYouTubeEngine(
       qualityTimer = window.setTimeout(() => {
         if (state() === YT_STATE.PLAYING) engine.seek(player.getCurrentTime());
       }, 1000);
+    },
+    setDisplayMode(mode) {
+      if (displayMode.current === mode) return;
+      displayMode.current = mode;
+      fit();
     },
     destroy() {
       pending?.done(false);

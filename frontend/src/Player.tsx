@@ -19,7 +19,7 @@ import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
 import { createEmbedEngine, embedFor } from './embeds';
 import { onStreamChange, shareFiles, streamWaiting, watchFile } from './fileShare';
-import type { Engine, Playback, Room } from './types';
+import type { DisplayMode, Engine, Playback, Room } from './types';
 import {
   YT_STATE,
   createYouTubeEngine,
@@ -132,9 +132,12 @@ export default function Player({
   const [playback, setPlayback] = useState(room.playback);
   // Picture quality is each viewer's own choice (it depends on their connection), not shared.
   const [quality, setQuality] = useState('auto');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('fill');
   const [qualities, setQualities] = useState<string[]>([]);
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
+  const displayModeRef = useRef(displayMode);
+  displayModeRef.current = displayMode;
   const media = room.playlist.find((m) => m.id === room.currentId);
   const videoId = media ? youtubeId(media.url) : null;
   // Another site's embedded player (Vimeo, Facebook, Twitch), driven the same way as YouTube's.
@@ -469,6 +472,7 @@ export default function Player({
           engineRef.current = engine;
           engine.setVolume(volumeRef.current.volume, volumeRef.current.muted);
           engine.setQuality?.(qualityRef.current);
+          engine.setDisplayMode?.(displayModeRef.current);
           setLoading(false);
           apply();
         },
@@ -689,23 +693,25 @@ export default function Player({
       }
     } else await update({ playing: false, position: here() });
   }
-  // In fullscreen, the controls fade out after 5 seconds without a move, tap, or key press.
+  // Hide controls after 10 seconds without pointer activity.
   const wakeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const pinnedRef = useRef(pinned);
-  pinnedRef.current = pinned;
+
   const wake = useCallback(() => {
     const native =
       !!containerRef.current &&
       (document.fullscreenElement ?? document.webkitFullscreenElement) === containerRef.current;
+
     setNativeFullscreen(native);
     setControlsHidden(false);
+
     clearTimeout(wakeTimer.current);
-    if (native || pinnedRef.current)
-      wakeTimer.current = setTimeout(() => setControlsHidden(true), 5000);
+    wakeTimer.current = setTimeout(() => setControlsHidden(true), 10000);
   }, []);
+
   useEffect(() => {
     document.addEventListener('fullscreenchange', wake);
     document.addEventListener('webkitfullscreenchange', wake);
+
     return () => {
       document.removeEventListener('fullscreenchange', wake);
       document.removeEventListener('webkitfullscreenchange', wake);
@@ -752,14 +758,16 @@ export default function Player({
     <div
       className={`player-shell ${controlsHidden ? 'controls-hidden' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''}`}
       ref={containerRef}
-      onPointerMove={wake}
-      onPointerDown={wake}
-      onKeyDown={wake}
     >
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       {isFullscreen && overlay}
-      <div className={`player-screen ${audio ? 'audio-screen' : ''}`}>
+      <div
+        className={`player-screen ${audio ? 'audio-screen' : ''}`}
+        onPointerMove={wake}
+        onPointerDown={wake}
+        onKeyDown={wake}
+      >
         <div className="youtube-host" ref={youtubeRef} hidden={!embedded} />
         {/* Keeps taps off YouTube's own player, so it behaves like the <video> below. While
             playback is blocked it steps aside: some phones only start after a tap on YouTube. */}
@@ -769,6 +777,13 @@ export default function Player({
           hidden={embedded}
           preload="auto"
           playsInline
+            style={{
+              objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+              width: '100%',
+              height: '100%',
+              maxWidth: '100%',
+              maxHeight: '100%',
+            }}
           onLoadedMetadata={(e) => {
             setDuration(e.currentTarget.duration);
             apply();
@@ -912,8 +927,8 @@ export default function Player({
             Tap for sound
           </button>
         )}
-      </div>
-      <div className="player-controls">
+
+        <div className="player-controls">
         <div className="control-row">
           <button
             className="icon-button"
@@ -975,6 +990,7 @@ export default function Player({
               setVolume(Number(e.target.value));
               setMuted(false);
             }}
+            style={{ '--progress': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
           />
           <span className="player-time">
             {time(currentTime)}
@@ -1027,6 +1043,22 @@ export default function Player({
               ))}
             </select>
           )}
+            {(!embedded || !!videoId) && (
+              <select
+                className="speed-select display-select"
+                aria-label="Video display mode on this device"
+                value={displayMode}
+                onChange={(e) => {
+                  const mode = e.target.value as DisplayMode;
+                  setDisplayMode(mode);
+                  engineRef.current?.setDisplayMode?.(mode);
+                }}
+              >
+                <option value="fill">Fill</option>
+                <option value="fit">Fit</option>
+                <option value="original">Original</option>
+              </select>
+            )}
           <button
             className="icon-button"
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
@@ -1034,6 +1066,7 @@ export default function Player({
           >
             {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           </button>
+        </div>
         </div>
       </div>
     </div>

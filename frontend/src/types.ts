@@ -40,6 +40,7 @@ export type Room = {
 };
 export type Identity = { id: string; token: string; name: string };
 // What the shared player needs from a media source (<video> or the YouTube embed).
+export type DisplayMode = 'fill' | 'fit' | 'original';
 export type Engine = {
   nudges: boolean;
   ready(): boolean;
@@ -59,4 +60,6 @@ export type Engine = {
   // Picture qualities this viewer can pick from besides 'auto' (YouTube only), best first.
   qualities?(): string[];
   setQuality?(level: string): void;
+    // Display mode is local to this viewer, never part of shared playback.
+  setDisplayMode?(mode: DisplayMode): void;
 };

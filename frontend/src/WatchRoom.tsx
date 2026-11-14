@@ -1,3 +1,4 @@
+import "./WatchRoom.css";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -14,11 +15,9 @@ import {
   MicOff,
   MoreHorizontal,
   Music2,
-  Phone,
-  PhoneOff,
   Plus,
   Send,
-  Settings2,
+  Settings,
   ShieldCheck,
   Smile,
   Upload,
@@ -45,8 +44,8 @@ import { embedFor } from './embeds';
 import { checkFile, fileKind, fileTitle, uploadMedia } from './uploads';
 import { chooseLocal, localUrl } from './localFiles';
 
-// The four optional panels. None of them is ever open on arrival: the movie
-// owns the screen, and each of these is one dock press away when wanted.
+// The four companion panels. Chat is open on arrival, beside the movie; the dock or the
+// panel's own tabs switch between them, and the dock's selected item closes the panel again.
 const panels = [
   { id: 'chat', icon: MessageCircle, label: 'Chat' },
   { id: 'video', icon: Video, label: 'Video' },
@@ -55,6 +54,10 @@ const panels = [
 ] as const;
 
 type PanelId = (typeof panels)[number]['id'];
+
+// Longer than the panel's slide (see --rm-dur in styles.css), so its content stays put until
+// the panel has finished leaving.
+const PANEL_EXIT_MS = 450;
 
 export default function WatchRoom({
   room,
@@ -77,6 +80,18 @@ export default function WatchRoom({
   const canControl = connected && (isHost || room.everyoneControls);
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
   const [panel, setPanel] = useState<PanelId | null>(null);
+  // Which panel's content is on screen: the open one or, while the drawer slides away, the one
+  // that was just closed. It is released shortly after, so a closed panel costs nothing.
+  const [lastPanel, setLastPanel] = useState<PanelId | null>(null);
+  const view = panel ?? lastPanel;
+  useEffect(() => {
+    if (panel) {
+      setLastPanel(panel);
+      return;
+    }
+    const timer = setTimeout(() => setLastPanel(null), PANEL_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [panel]);
   const [modal, setModal] = useState<'media' | 'settings' | 'leave' | 'close' | null>(null);
   const [mediaTab, setMediaTab] = useState<'link' | 'file' | 'local'>('link');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -247,12 +262,18 @@ export default function WatchRoom({
       timers.forEach(clearTimeout);
     };
   }, []);
-  // Escape steps out of the panel — but never out from under an open dialog,
-  // and never while the movie owns the whole window.
+  // Escape steps out of the panel — but never out from under an open dialog, never while the
+  // movie owns the whole window, never while someone is typing in a field, and an open
+  // person menu closes first.
   useEffect(() => {
     if (!panel) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && modal === null && !fullscreen) setPanel(null);
+      if (event.key !== 'Escape' || modal !== null || fullscreen) return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const menu = document.querySelector('.person-menu[open]');
+      if (menu) return menu.removeAttribute('open');
+      setPanel(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -356,15 +377,15 @@ export default function WatchRoom({
   };
   return (
     <div className={`watch-app ${panel ? 'with-panel' : ''}`}>
-      {/* Watch rooms are built for desktop screens. A smaller window gets a
-          quiet notice while the room itself stays connected underneath —
-          widen the window and the cinema is exactly where you left it. */}
+      {/* Watch rooms are built for real screens. A window too small to be usable gets a
+          quiet notice while the room itself stays connected underneath — widen the window
+          and the cinema is exactly where you left it. */}
       <div className="desktop-gate" role="status">
         <span className="gate-mark">INFLIX</span>
         <h2>Made for bigger screens.</h2>
         <p>
-          Watch rooms are designed for the whole view. Open INFLIX in a wider
-          desktop browser window to settle in — the movie is worth it.
+          Watch rooms are designed for the whole view. Open INFLIX in a wider window to settle
+          in — the movie is worth it.
         </p>
       </div>
       <header className="room-header">
@@ -393,25 +414,31 @@ export default function WatchRoom({
             {room.code}
             <Copy size={13} />
           </button>
-          <button className="button primary small" onClick={onShare}>
-            <UserPlus size={16} />
-            <span>Invite friends</span>
+          <button
+            className="icon-button"
+            onClick={onShare}
+            aria-label="Invite friends"
+            title="Invite friends"
+          >
+            <UserPlus size={18} strokeWidth={1.75} />
           </button>
           {isHost && (
             <button
               className="icon-button settings-button"
               onClick={() => setModal('settings')}
               aria-label="Room settings"
+              title="Room settings"
             >
-              <Settings2 size={19} />
+              <Settings size={18} strokeWidth={1.75} />
             </button>
           )}
           <button
             className="icon-button leave-button"
             onClick={() => setModal('leave')}
             aria-label="Leave room"
+            title="Leave room"
           >
-            <LogOut size={18} />
+            <LogOut size={18} strokeWidth={1.75} />
           </button>
         </div>
       </header>
@@ -486,7 +513,7 @@ export default function WatchRoom({
               <X size={18} />
             </button>
           </div>
-          {panel === 'chat' && (
+          {view === 'chat' && (
             <div className="chat-panel" role="tabpanel">
               <div className="chat-messages" aria-live="polite" aria-relevant="additions">
                 {room.messages.map((message) =>
@@ -570,10 +597,13 @@ export default function WatchRoom({
               </div>
             </div>
           )}
-          {panel === 'video' && (
+          {view === 'video' && (
             // Friends' cameras beside the movie. Their sound already plays from
             // the room's hidden anchors, so these tiles stay silent.
-            <div className="video-panel" role="tabpanel">
+            <div
+              className={`video-panel ${room.participants.length <= 3 ? 'compact-roster' : ''}`}
+              role="tabpanel"
+            >
               {room.participants.map((person) => tile(person, true))}
               {!call.inCall && (
                 <p className="video-panel-note">
@@ -582,7 +612,7 @@ export default function WatchRoom({
               )}
             </div>
           )}
-          {panel === 'queue' && (
+          {view === 'queue' && (
             <div className="queue-panel" role="tabpanel">
               <div className="panel-title">
                 <div>
@@ -677,7 +707,7 @@ export default function WatchRoom({
               )}
             </div>
           )}
-          {panel === 'people' && (
+          {view === 'people' && (
             <div className="participants-panel" role="tabpanel">
               <div className="panel-title">
                 <div>
@@ -803,8 +833,7 @@ export default function WatchRoom({
             </button>
           ))}
         </div>
-        <span className="dock-divider" aria-hidden="true" />
-        <div className="dock-group">
+        <div className="dock-device-pill">
           <button
             className={`dock-icon ${call.mic ? 'on' : ''}`}
             onClick={call.toggleMic}
@@ -850,22 +879,6 @@ export default function WatchRoom({
             {speakers ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
         </div>
-        {call.inCall ? (
-          <button className="dock-call end" onClick={call.leave} title="Leave call">
-            <PhoneOff size={16} />
-            <span>Leave call</span>
-          </button>
-        ) : (
-          <button
-            className="dock-call join"
-            onClick={joinCall}
-            disabled={call.busy || !connected}
-            title="Join the call"
-          >
-            <Phone size={16} />
-            <span>Join call</span>
-          </button>
-        )}
       </nav>
       {!fullscreen && <NoticeStack notices={notices} dismiss={dismiss} />}
       <div className="floating-reactions" aria-live="polite">
