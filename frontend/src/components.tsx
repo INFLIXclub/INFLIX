@@ -30,12 +30,14 @@ export function Modal({
   children,
   onClose,
   className = '',
+  showSymbol = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   onClose: () => void;
   className?: string;
+  showSymbol?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -91,9 +93,11 @@ export function Modal({
         <button className="icon-button modal-close" onClick={onClose} aria-label="Close dialog">
           <X size={20} />
         </button>
-        <div className="modal-symbol">
-          <Play size={22} fill="currentColor" />
-        </div>
+       {showSymbol && (
+          <div className="modal-symbol">
+            <Play size={22} fill="currentColor" />
+          </div>
+        )}
         <h2 id="modal-title">{title}</h2>
         {subtitle && <p className="modal-subtitle">{subtitle}</p>}
         {children}

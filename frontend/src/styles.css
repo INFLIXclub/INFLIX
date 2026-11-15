@@ -1,41 +1,43 @@
 /* ==========================================================================
-   INFLIX â€” Luxury Cinema
+   INFLIX — Luxury Cinema
    Near-black, warm ivory, one lit-red accent. Less, but better.
 
    Fonts are loaded in index.html: Manrope (display) and DM Sans (body).
+   The watch room lives in watch-room.css.
 
-   1. Design tokens        6. Watch room
-   2. Base                 7. Watch room: responsive
-   3. Shared components    8. Entry screens
-   4. Landing page         9. Reduced motion
-   5. Dialogs, forms, toasts
+   1. Design tokens          5. Dialogs, forms, toasts, notices
+   2. Base                   6. Entry screens (create / join)
+   3. Shared components      7. Reduced motion
+   4. Landing page
    ========================================================================== */
 
 /* 1. DESIGN TOKENS ------------------------------------------------------- */
 :root {
   /* Palette */
-  --obsidian: #0d0d0f;
-  --charcoal: #151518;
-  --graphite: #1d1d21;
-  --ivory: #f1efec;
-  --ash: #929096;
-  --wine: #8f2638;
-  --rose: #b65b69;
-  --border: #29292e;
+  --obsidian: #0b0c10;
+  --charcoal: #121419;
+  --graphite: #1b1e25;
+  --ivory: #f7f4f1;
+  --ash: #a3a4ad;
+  --wine: #e51f3d;
+  --rose: #ff647e;
+  --border: #2a2e38;
 
-  /* Derived from the palette */
-  --void: #050506;
-  --graphite-high: #26262b;
-  --border-strong: #3a3a41;
-  --ash-deep: #7a797f;
-  --wine-hover: color-mix(in srgb, var(--wine) 60%, var(--crimson));
-  --wine-press: color-mix(in srgb, var(--wine) 84%, #000);
-  /* Lit reds: the same wine family, as it looks when light falls on it */
-  --crimson: #c2263f;
-  --crimson-deep: #5e0f1f;
-  --rose-lit: #dd6f82;
-  --danger: #e5484d;
-  --success: #3fb68b;
+  /* Derived */
+  --void: #06070a;
+  --void-rgb: 6 7 10; /* the same colour as --void, for translucent gradients */
+  --graphite-high: #252a34;
+  --border-strong: #414754;
+  --ash-deep: #858995;
+  --wine-hover: color-mix(in srgb, var(--wine) 72%, #fff);
+  --wine-press: color-mix(in srgb, var(--wine) 82%, #000);
+  --crimson: #ff2948;
+  --crimson-deep: #a90e2b;
+  --rose-lit: #ff2948;
+  --cinematic-orange: #ff6848;
+  --electric-blue: #258dff;
+  --danger: #ff5964;
+  --success: #45c99a;
 
   /* Semantic: surfaces */
   --bg: var(--void);
@@ -50,17 +52,17 @@
   --faint: var(--ash-deep);
   --line: var(--border);
 
-  /* Semantic: accents. Wine fills the primary action; rose marks small
-     indicators and text, where wine alone would be too dark on obsidian. */
-  --accent: var(--wine);
+  /* Semantic: accents. Crimson fills the primary action and marks small
+     indicators and text. */
+  --accent: var(--crimson);
   --accent-hover: var(--wine-hover);
   --accent-press: var(--wine-press);
   --accent-soft: var(--rose-lit);
   --on-accent: var(--ivory);
-  --accent-tint: color-mix(in srgb, var(--rose) 14%, transparent);
-  --accent-line: color-mix(in srgb, var(--rose) 38%, transparent);
-  --glow: color-mix(in srgb, var(--wine) 14%, transparent);
-  --glow-line: color-mix(in srgb, var(--rose) 22%, transparent);
+  --accent-tint: color-mix(in srgb, var(--rose) 18%, transparent);
+  --accent-line: color-mix(in srgb, var(--rose) 48%, transparent);
+  --glow: color-mix(in srgb, var(--crimson) 22%, transparent);
+  --glow-line: color-mix(in srgb, var(--rose) 30%, transparent);
   --danger-tint: color-mix(in srgb, var(--danger) 12%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 36%, transparent);
   --hover-wash: color-mix(in srgb, var(--ivory) 6%, transparent);
@@ -76,6 +78,7 @@
   /* Motion */
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --t-fast: 0.15s;
   --t-base: 0.28s;
 
@@ -209,20 +212,20 @@ svg {
   transition-duration: var(--t-fast);
 }
 .button.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--crimson) 92%, #fff), var(--wine));
+  background: linear-gradient(135deg, #ff3b56 0%, var(--crimson) 58%, #e51f3d 100%);
   color: var(--on-accent);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.2),
     0 10px 28px -10px rgb(194 38 63 / 0.7);
 }
 .button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--crimson) 80%, #fff), var(--wine-hover));
+  background: linear-gradient(135deg, #ff6578 0%, #ff2948 58%, #f12b4b 100%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.26),
     0 12px 34px -8px rgb(194 38 63 / 0.85);
 }
 .button.primary:active:not(:disabled) {
-  background: linear-gradient(180deg, var(--wine-hover), var(--wine-press));
+  background: linear-gradient(180deg, #f12b4b, #c91535);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
 .button.secondary {
@@ -265,7 +268,7 @@ svg {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 8px;
+  border-radius: 50%;
   color: inherit;
   transition: background var(--t-fast);
 }
@@ -360,7 +363,7 @@ svg {
 }
 
 /* Avatar and tile colour variants, shared by chat avatars, person tiles and
-   the landing preview. Two wine-tinted, two neutral: the system stays quiet. */
+   the landing preview. Two crimson-tinted, two neutral: the system stays quiet. */
 .peach {
   background: var(--accent-tint);
   color: var(--accent-soft);
@@ -525,20 +528,19 @@ svg {
   gap: 12px;
 }
 
-
-/* INFLIX â€” progressive floating navigation */
-
+/* Floating navigation. Three stages, driven by the classes below:
+   brand only  →  .is-pill (glass capsule)  →  .is-join (Create appears)
+   →  .is-create (Join appears). Buttons are collapsed to zero width until
+   their stage, so the capsule always hugs exactly what is visible. */
 .l-capsule {
   position: fixed;
   top: 16px;
   left: 50%;
   z-index: var(--z-dock);
-
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0;
-
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--r-pill);
@@ -546,77 +548,64 @@ svg {
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-
   translate: -50% 0;
   animation: l-drop 1s var(--ease-out) 1s both;
-
   transition:
-    padding 900ms cubic-bezier(.22, 1, .36, 1),
-    gap 900ms cubic-bezier(.22, 1, .36, 1),
+    padding 900ms var(--ease-soft),
+    gap 900ms var(--ease-soft),
     background 900ms ease,
     border-color 900ms ease,
     box-shadow 900ms ease,
     backdrop-filter 900ms ease;
 }
-
-/* Brand-only starting state */
 .l-capsule .brand {
   flex-shrink: 0;
-  margin: 0;
+  margin: 0 -0.3em 0 0; /* hands the trailing letter-spacing back so the mark sits optically centred */
   font-size: 15px;
   letter-spacing: 0.3em;
   white-space: nowrap;
-  transition: margin 800ms cubic-bezier(.22, 1, .36, 1);
+  transition: margin 800ms var(--ease-soft);
 }
-
-/* Hide both action buttons initially */
 .l-capsule .button {
   flex-shrink: 0;
   min-height: 40px;
   max-width: 0;
   padding: 0;
   margin: 0;
-  border: 0;
+  border-width: 0;
   opacity: 0;
   overflow: hidden;
   white-space: nowrap;
   pointer-events: none;
-  transform: translateY(7px) scale(.94);
-
-transition:
-  max-width 1400ms cubic-bezier(.16, 1, .3, 1),
-  padding 1400ms cubic-bezier(.16, 1, .3, 1),
-  margin 1400ms cubic-bezier(.16, 1, .3, 1),
-  opacity 1000ms ease,
-  transform 1400ms cubic-bezier(.16, 1, .3, 1);
+  transform: translateY(7px) scale(0.94);
+  transition:
+    max-width 1400ms var(--ease-out),
+    padding 1400ms var(--ease-out),
+    margin 1400ms var(--ease-out),
+    opacity 1000ms ease,
+    transform 1400ms var(--ease-out);
 }
 
-/* STAGE 1 â€” glass capsule appears */
+/* Stage 1: the glass capsule appears */
 .l-capsule.is-pill {
-  gap: 8px;
-  padding: 6px 10px 6px 18px;
-
-  background: linear-gradient(
-    180deg,
-    rgb(255 255 255 / .12),
-    rgb(255 255 255 / .045)
-  );
-  border-color: rgb(255 255 255 / .16);
-
+  padding: 6px 18px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.045));
+  border-color: rgb(255 255 255 / 0.16);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .22),
-    0 14px 45px -20px rgb(0 0 0 / .8);
-
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 14px 45px -20px rgb(0 0 0 / 0.8);
   backdrop-filter: blur(22px) saturate(1.5);
   -webkit-backdrop-filter: blur(22px) saturate(1.5);
 }
 
-
-/* STAGE 2 â€” Create a room appears first */
+/* Stage 2: "Create a room" appears first */
+.l-capsule.is-join {
+  gap: 8px;
+  padding-right: 6px;
+}
 .l-capsule.is-join .brand {
   margin-right: 5px;
 }
-
 .l-capsule.is-join .button.primary {
   max-width: 210px;
   padding: 0 18px;
@@ -625,53 +614,24 @@ transition:
   transform: translateY(0) scale(1);
 }
 
-/* STAGE 3 â€” Join a room appears */
+/* Stage 3: "Join a room" appears */
 .l-capsule.is-create {
   gap: 6px;
-  padding-right: 6px;
 }
-
 .l-capsule.is-create .button.secondary {
   max-width: 160px;
   padding: 0 18px;
+  border-width: 1px;
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
-
-  background: linear-gradient(
-    180deg,
-    rgb(255 255 255 / .20),
-    rgb(255 255 255 / .09)
-  );
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.09));
   color: #fff;
-  border: 1px solid rgb(255 255 255 / .27);
+  border-color: rgb(255 255 255 / 0.27);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .28),
-    0 4px 16px rgb(0 0 0 / .15);
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 4px 16px rgb(0 0 0 / 0.15);
 }
-
-
-/* Keep mobile navbar compact */
-@media (max-width: 700px) {
-  .l-capsule {
-    top: 12px;
-  }
-
-  .l-capsule .brand {
-    font-size: 13px;
-  }
-
-  .l-capsule.is-pill {
-    padding-left: 14px;
-  }
-
-  .l-capsule.is-join .button.secondary,
-  .l-capsule.is-create .button.primary {
-    padding-inline: 12px;
-    font-size: 11px;
-  }
-}
-
 
 /* 1. Hero */
 .l-hero {
@@ -715,12 +675,12 @@ transition:
   background:
     linear-gradient(
       180deg,
-      rgb(11 11 13 / 0.6) 0%,
-      rgb(11 11 13 / 0.15) 36%,
-      rgb(11 11 13 / 0.7) 78%,
+      rgb(var(--void-rgb) / 0.6) 0%,
+      rgb(var(--void-rgb) / 0.15) 36%,
+      rgb(var(--void-rgb) / 0.7) 78%,
       var(--bg) 100%
     ),
-    radial-gradient(120% 90% at 50% 44%, transparent 34%, rgb(11 11 13 / 0.62) 100%);
+    radial-gradient(120% 90% at 50% 44%, transparent 34%, rgb(var(--void-rgb) / 0.62) 100%);
 }
 .l-hero-in {
   width: min(1280px, calc(100% - 48px));
@@ -847,7 +807,6 @@ transition:
   filter: saturate(0.85) contrast(1.06) brightness(0.8);
   transform: translate3d(0, calc((var(--vp, 0.5) - 0.3) * -7%), 0);
 }
-
 .l-frame video {
   position: absolute;
   inset: 0;
@@ -856,14 +815,13 @@ transition:
   display: block;
   object-fit: cover;
 }
-
 .l-shade {
   position: absolute;
   inset: 0;
   z-index: 1;
   background:
-    linear-gradient(rgb(11 11 13 / 0.55), transparent 26%),
-    linear-gradient(transparent 42%, rgb(11 11 13 / 0.92));
+    linear-gradient(rgb(var(--void-rgb) / 0.55), transparent 26%),
+    linear-gradient(transparent 42%, rgb(var(--void-rgb) / 0.92));
 }
 .l-top-bar,
 .l-play,
@@ -897,7 +855,7 @@ transition:
 .l-code-chip {
   padding: 8px 14px;
   border-radius: var(--r-pill);
-  background: rgb(11 11 13 / 0.5);
+  background: rgb(var(--void-rgb) / 0.5);
   border: 1px solid rgb(255 255 255 / 0.14);
   font-family: var(--font-display);
   font-size: 12px;
@@ -1364,7 +1322,7 @@ transition:
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: linear-gradient(transparent 45%, rgb(11 11 13 / 0.7));
+  background: linear-gradient(transparent 45%, rgb(var(--void-rgb) / 0.7));
   pointer-events: none;
 }
 .l-view-copy {
@@ -1695,11 +1653,11 @@ transition:
     linear-gradient(
       180deg,
       var(--bg) 0%,
-      rgb(11 11 13 / 0.35) 32%,
-      rgb(11 11 13 / 0.3) 62%,
+      rgb(var(--void-rgb) / 0.35) 32%,
+      rgb(var(--void-rgb) / 0.3) 62%,
       var(--bg) 100%
     ),
-    radial-gradient(110% 80% at 50% 50%, transparent 40%, rgb(11 11 13 / 0.55) 100%);
+    radial-gradient(110% 80% at 50% 50%, transparent 40%, rgb(var(--void-rgb) / 0.55) 100%);
 }
 .l-finale-in {
   position: relative;
@@ -1812,21 +1770,30 @@ transition:
   .content-width {
     width: calc(100% - 40px);
   }
+  /* Compact navigation. Padding only changes in the visible states, so a
+     collapsed button never reserves space. */
   .l-capsule {
     top: 12px;
-    padding: 5px 5px 5px 12px;
-    gap: 5px;
   }
   .l-capsule .brand {
-    margin-right: 6px;
+    font-size: 13px;
   }
   .l-capsule .brand > span:last-child {
     display: none;
   }
+  .l-capsule.is-pill {
+    padding-inline: 14px;
+  }
+  .l-capsule.is-join {
+    padding-right: 5px;
+  }
   .l-capsule .button {
     min-height: 38px;
-    padding: 0 14px;
     font-size: 12.5px;
+  }
+  .l-capsule.is-join .button.primary,
+  .l-capsule.is-create .button.secondary {
+    padding-inline: 14px;
   }
   .l-hero {
     padding: 120px 0 110px;
@@ -1991,96 +1958,45 @@ transition:
   }
 }
 
-/* 5. DIALOGS, FORMS, TOASTS ---------------------------------------------- */
+/* 5. DIALOGS, FORMS, TOASTS, NOTICES ------------------------------------- */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: var(--scrim);
   z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  background: var(--scrim);
   animation: fade-in var(--t-base) var(--ease);
 }
 .modal {
+  position: relative;
   width: 460px;
   max-width: 100%;
-  background: var(--surface-2);
-  color: var(--ink);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-l);
-  padding: 32px;
-  position: relative;
-  box-shadow: var(--shadow-3);
   max-height: calc(100dvh - 48px);
   overflow: auto;
+  padding: 32px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow-3);
 }
 .modal-close {
   position: absolute;
-  right: 16px;
-  top: 14px;
+  top: 18px;
+  right: 18px;
   color: var(--muted);
+  transition:
+    color var(--t-fast),
+    background var(--t-fast);
 }
 .modal-close:hover {
   color: var(--ink);
 }
-.modal-symbol {
-  height: 44px;
-  width: 44px;
-  background: var(--accent-tint);
-  color: var(--accent-soft);
-  border-radius: var(--r-m);
-  display: grid;
-  place-items: center;
-  margin-bottom: 20px;
-}
-.modal-symbol svg {
-  width: 18px;
-}
-.modal h2 {
-  font-size: 28px;
-  letter-spacing: -0.04em;
-  font-weight: 700;
-  margin: 0 0 10px;
-}
-.modal-subtitle {
-  font-size: 14px;
-  color: var(--muted);
-  line-height: 1.65;
-  margin: 0 0 24px;
-}
-.entry-tabs {
-  display: flex;
-  padding: 4px;
-  gap: 4px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
-  margin-bottom: 24px;
-}
-.entry-tabs > button {
-  flex: 1;
-  padding: 10px 6px;
-  border-radius: var(--r-s);
-  font-size: 13px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  color: var(--muted);
-  transition:
-    background var(--t-fast),
-    color var(--t-fast);
-}
-.entry-tabs > button:hover {
-  color: var(--ink);
-}
-.entry-tabs > button.active {
-  background: var(--surface-3);
-  color: var(--ink);
-}
+
+/* Generic form controls */
 label {
   display: block;
   font-size: 13px;
@@ -2213,52 +2129,6 @@ label small {
 .input-action:focus-within {
   border-color: var(--accent-soft);
 }
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 30px;
-  transform: translateX(-50%);
-  max-width: calc(100% - 32px);
-  width: max-content;
-  z-index: var(--z-toast);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--surface-3);
-  color: var(--ink);
-  padding: 14px 20px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-m);
-  box-shadow: var(--shadow-2);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.toast svg {
-  color: var(--accent-soft);
-}
-.demo-modal {
-  width: 750px;
-}
-.demo-modal video {
-  width: 100%;
-  aspect-ratio: 16/9;
-  object-fit: contain;
-  background: var(--obsidian);
-  border-radius: var(--r-m);
-}
-.demo-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 18px;
-}
-.demo-actions .button {
-  font-size: 13px;
-  min-height: 42px;
-}
-.demo-actions .primary {
-  margin-left: auto;
-}
 .source-note {
   font-size: 11px;
   color: var(--muted);
@@ -2293,6 +2163,58 @@ input[type='file']::file-selector-button {
   background: var(--accent-soft);
   transition: width 0.2s;
 }
+
+/* Toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  width: max-content;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-3);
+  color: var(--ink);
+  padding: 14px 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.toast svg {
+  color: var(--accent-soft);
+}
+
+/* Demo dialog */
+.demo-modal {
+  width: 750px;
+}
+.demo-modal video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: var(--obsidian);
+  border-radius: var(--r-m);
+}
+.demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.demo-actions .button {
+  font-size: 13px;
+  min-height: 42px;
+}
+.demo-actions .primary {
+  margin-left: auto;
+}
+
+/* Settings rows (base; the settings dialog refines them below) */
 .setting-row {
   display: flex;
   align-items: center;
@@ -2318,13 +2240,14 @@ input[type='file']::file-selector-button {
   max-width: 260px;
 }
 .toggle {
+  position: relative;
+  flex: 0 0 40px;
   width: 40px;
   height: 24px;
   border-radius: 20px;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
   padding: 2px;
-  flex-shrink: 0;
   transition:
     background var(--t-fast),
     border-color var(--t-fast);
@@ -2369,7 +2292,7 @@ input[type='file']::file-selector-button {
   padding: 0 14px;
 }
 
-/* Pop-ups for new messages and friends on the call (see Notices) */
+/* Pop-ups for new messages and friends on the call */
 .notice-stack {
   position: fixed;
   top: 84px;
@@ -2441,6 +2364,7 @@ input[type='file']::file-selector-button {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
@@ -2482,19 +2406,694 @@ input[type='file']::file-selector-button {
   text-align: center;
 }
 
-/* 8. ENTRY SCREENS ------------------------------------------------------- */
+/* ---- Glass dialogs ------------------------------------------------------
+   Media, invite, settings and the leave / end-room confirmations share one
+   neutral glass surface, backdrop, heading, subtitle and close control.
+   Each then adds only what is its own. */
+.modal-backdrop:has(.modal.media-modal),
+.modal-backdrop:has(.modal.share-modal),
+.modal-backdrop:has(.modal.settings-modal),
+.modal-backdrop:has(.modal.leave-room-modal),
+.modal-backdrop:has(.modal.end-room-modal) {
+  padding: 24px;
+  background: rgb(3 4 7 / 50%);
+  -webkit-backdrop-filter: blur(20px) saturate(118%) brightness(0.64);
+  backdrop-filter: blur(20px) saturate(118%) brightness(0.64);
+}
+.modal.media-modal,
+.modal.share-modal,
+.modal.settings-modal,
+.modal.leave-room-modal,
+.modal.end-room-modal {
+  width: min(480px, calc(100vw - 40px));
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  padding: 30px 32px 26px;
+  border: 0;
+  border-radius: 24px;
+  color: #f5f4f3;
+  background: linear-gradient(145deg, rgb(35 37 42 / 68%) 0%, rgb(15 17 21 / 66%) 100%);
+  box-shadow:
+    0 28px 84px rgb(0 0 0 / 48%),
+    0 8px 24px rgb(0 0 0 / 18%);
+  -webkit-backdrop-filter: blur(30px) saturate(130%);
+  backdrop-filter: blur(30px) saturate(130%);
+}
+.modal.media-modal {
+  width: min(720px, calc(100vw - 40px));
+  background:
+    radial-gradient(ellipse at 12% 0%, rgb(255 255 255 / 5%), transparent 48%),
+    linear-gradient(135deg, rgb(29 30 34 / 48%), rgb(13 14 17 / 52%));
+}
+.modal.share-modal {
+  padding-bottom: 24px;
+}
+.modal.leave-room-modal,
+.modal.end-room-modal {
+  padding-bottom: 28px;
+}
+
+.modal.media-modal .modal-symbol,
+.modal.share-modal .modal-symbol,
+.modal.settings-modal .modal-symbol,
+.modal.leave-room-modal .modal-symbol,
+.modal.end-room-modal .modal-symbol {
+  display: none;
+}
+.modal.media-modal h2,
+.modal.share-modal h2,
+.modal.settings-modal h2,
+.modal.leave-room-modal h2,
+.modal.end-room-modal h2 {
+  max-width: calc(100% - 46px);
+  margin: 0 0 8px;
+  color: #f7f6f5;
+  font-family: var(--font-display);
+  font-size: clamp(23px, 2.1vw, 27px);
+  font-weight: 720;
+  line-height: 1.18;
+  letter-spacing: -0.045em;
+}
+.modal.media-modal .modal-subtitle,
+.modal.share-modal .modal-subtitle,
+.modal.settings-modal .modal-subtitle,
+.modal.leave-room-modal .modal-subtitle,
+.modal.end-room-modal .modal-subtitle {
+  margin: 0 40px 20px 0;
+  color: rgb(239 238 237 / 70%);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.modal.media-modal .modal-close,
+.modal.share-modal .modal-close,
+.modal.settings-modal .modal-close,
+.modal.leave-room-modal .modal-close,
+.modal.end-room-modal .modal-close {
+  top: 22px;
+  right: 22px;
+  z-index: 3;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(245 244 243 / 78%);
+  box-shadow: none;
+}
+.modal.media-modal .modal-close:hover,
+.modal.share-modal .modal-close:hover,
+.modal.settings-modal .modal-close:hover,
+.modal.leave-room-modal .modal-close:hover,
+.modal.end-room-modal .modal-close:hover {
+  background: rgb(255 255 255 / 7%);
+  color: #fff;
+}
+.modal.media-modal .modal-close:focus-visible,
+.modal.share-modal .modal-close:focus-visible,
+.modal.settings-modal .modal-close:focus-visible,
+.modal.leave-room-modal .modal-close:focus-visible,
+.modal.end-room-modal .modal-close:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 60%);
+  outline-offset: 2px;
+}
+
+/* The shared crimson pill: media submit, invite action, confirmations. */
+.modal.media-modal .button.primary.wide,
+.modal.share-modal .button.primary.wide,
+.modal.leave-room-modal .confirm-actions .button.primary,
+.modal.end-room-modal .confirm-actions .button.primary {
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(105deg, #ff3150 0%, #f51f43 58%, #eb1d3e 100%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  box-shadow:
+  inset 0 1px 0 rgb(255 255 255 / 18%),
+  0 0 12px rgb(255 35 68 / 22%),
+  0 5px 18px rgb(255 25 58 / 28%),
+  0 10px 28px rgb(0 0 0 / 24%);
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+.modal.media-modal .button.primary.wide:hover:not(:disabled),
+.modal.share-modal .button.primary.wide:hover:not(:disabled),
+.modal.leave-room-modal .confirm-actions .button.primary:hover:not(:disabled),
+.modal.end-room-modal .confirm-actions .button.primary:hover:not(:disabled) {
+  background: linear-gradient(105deg, #ff405c 0%, #fb294b 58%, #f32243 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 20%),
+    0 10px 26px rgb(0 0 0 / 22%);
+}
+.modal.media-modal .button.primary.wide:disabled {
+  opacity: 0.48;
+  box-shadow: none;
+}
+.modal.media-modal .button.primary.wide:focus-visible,
+.modal.share-modal .button.primary.wide:focus-visible,
+.modal.leave-room-modal .confirm-actions .button:focus-visible,
+.modal.end-room-modal .confirm-actions .button:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 86%);
+  outline-offset: 3px;
+}
+.modal.media-modal .button.primary.wide,
+.modal.share-modal .button.primary.wide {
+  width: 100%;
+  min-height: 52px;
+}
+
+/* ---- Media dialog ---- */
+.modal.media-modal {
+  padding: 28px 30px 26px;
+  border-radius: 25px;
+}
+.modal.media-modal .modal-close {
+  top: 23px;
+  right: 22px;
+}
+/* Tabs: one dark track with a solid pill that slides between the two options. */
+.entry-tabs {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 0 20px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(7 8 10 / 64%);
+}
+.entry-tabs::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: 50%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #3a3c43, #303239);
+  transition: transform 420ms var(--ease-soft);
+}
+.entry-tabs.is-local::before {
+  transform: translateX(100%);
+}
+.entry-tabs > button {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 54px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 999px;
+  color: rgb(238 237 237 / 64%);
+  font-size: 13px;
+  font-weight: 580;
+  white-space: nowrap;
+  transition: color 240ms ease;
+}
+.entry-tabs > button:hover,
+.entry-tabs > button.active {
+  color: #fff;
+}
+.entry-tabs > button svg {
+  width: 17px;
+  height: 17px;
+}
+.media-form {
+  min-width: 0;
+}
+.media-link-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  column-gap: 18px;
+  align-items: start;
+}
+.media-link-form > label:first-child,
+.media-link-form > .source-note,
+.media-link-form > .form-error,
+.media-link-form > button,
+.media-link-form.is-embed > label:nth-of-type(2) {
+  grid-column: 1 / -1;
+}
+.modal.media-modal label {
+  min-width: 0;
+  margin: 0 0 15px;
+  color: rgb(247 246 245 / 94%);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+/* Inputs stay solid; the glass belongs to the panel, not to the controls. */
+.modal.media-modal label > input,
+.modal.media-modal label > select {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 8px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 999px;
+  background: #292b30;
+  color: #f5f4f3;
+  box-shadow: none;
+  font-size: 13px;
+  transition: background 160ms ease;
+}
+.modal.media-modal label > input:hover,
+.modal.media-modal label > select:hover {
+  background: #303238;
+}
+.modal.media-modal label > input:focus-visible,
+.modal.media-modal label > select:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 34%);
+  outline-offset: 2px;
+  border: 0;
+  box-shadow: none;
+}
+.modal.media-modal label > input::placeholder {
+  color: rgb(232 231 232 / 48%);
+  font-size: 13px;
+}
+.modal.media-modal label > small {
+  margin-top: 7px;
+  color: rgb(235 234 235 / 66%);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.modal.media-modal select {
+  color-scheme: dark;
+}
+.modal.media-modal input[type='file'] {
+  min-height: 50px;
+  padding: 7px 10px;
+  color: rgb(238 237 237 / 82%);
+  font-size: 12px;
+}
+.modal.media-modal input[type='file']::file-selector-button {
+  min-height: 34px;
+  margin-right: 10px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: #383b43;
+  color: #f5f4f3;
+}
+.modal.media-modal .source-note {
+  margin: 0 0 15px;
+  color: rgb(235 234 235 / 66%);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.modal.media-modal .form-error {
+  margin: 0 0 12px;
+}
+.modal.media-modal .button.primary.wide {
+  min-height: 54px;
+}
+
+/* ---- Invite dialog ---- */
+.modal.share-modal .share-code {
+  gap: 11px;
+  margin: 0 0 19px;
+  padding: 21px 18px 19px;
+  border: 0;
+  border-radius: 17px;
+  background: rgb(5 6 9 / 54%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%);
+}
+.modal.share-modal .share-code > span {
+  color: rgb(238 237 236 / 56%);
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 0.21em;
+}
+.modal.share-modal .share-code > strong {
+  color: #ff3150;
+  font-size: 36px;
+  font-weight: 720;
+  line-height: 1.15;
+}
+.modal.share-modal .share-code .button {
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 4%);
+  color: rgb(248 247 246 / 92%);
+  box-shadow: none;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.modal.share-modal .share-code .button:hover {
+  border-color: rgb(255 255 255 / 24%);
+  background: rgb(255 255 255 / 8%);
+}
+.modal.share-modal > label {
+  margin: 0 0 17px;
+  color: rgb(244 243 242 / 88%);
+  font-size: 13px;
+  font-weight: 550;
+}
+/* The link field is one dark pill; the copy affordance stays quiet. */
+.modal.share-modal .input-action {
+  gap: 4px;
+  min-height: 48px;
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(6 7 10 / 70%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%);
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease;
+}
+.modal.share-modal .input-action:focus-within {
+  background: rgb(6 7 10 / 84%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+}
+.modal.share-modal .input-action > input,
+.modal.share-modal .input-action > input:focus-visible {
+  padding: 0 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: rgb(244 243 242 / 82%);
+  box-shadow: none;
+  font-size: 12px;
+}
+.modal.share-modal .input-action > .icon-button {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  background: rgb(255 255 255 / 5%);
+  color: rgb(248 247 246 / 90%);
+}
+.modal.share-modal .input-action > .icon-button:hover {
+  background: rgb(255 255 255 / 11%);
+  color: #fff;
+}
+.modal.share-modal .modal-footnote {
+  margin-top: 17px;
+  color: rgb(239 238 237 / 50%);
+}
+.modal.share-modal .modal-footnote svg {
+  color: rgb(239 238 237 / 58%);
+}
+
+/* ---- Room settings ---- */
+.modal.settings-modal .modal-subtitle {
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+.modal.settings-modal .setting-row {
+  gap: 20px;
+  padding: 17px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 9%);
+}
+.modal.settings-modal .setting-row > span {
+  min-width: 0;
+}
+.modal.settings-modal .setting-row strong {
+  color: rgb(248 247 246 / 94%);
+  font-size: 13px;
+  font-weight: 590;
+  line-height: 1.4;
+}
+.modal.settings-modal .setting-row small {
+  max-width: 290px;
+  color: rgb(235 234 233 / 58%);
+  font-size: 11px;
+  line-height: 1.55;
+}
+/* Neutral graphite switches; crimson only marks the enabled state. */
+.modal.settings-modal .toggle {
+  border-color: rgb(255 255 255 / 15%);
+  border-radius: 999px;
+  background: rgb(7 8 11 / 76%);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 24%);
+  transition:
+    background 180ms ease,
+    border-color 180ms ease;
+}
+.modal.settings-modal .toggle > i {
+  background: #858993;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  transition:
+    transform 200ms var(--ease-soft),
+    background 180ms ease;
+}
+.modal.settings-modal .toggle.on {
+  border-color: rgb(255 49 80 / 55%);
+  background: #e92343;
+}
+.modal.settings-modal .toggle.on > i {
+  background: #fff;
+}
+.modal.settings-modal .toggle:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 75%);
+  outline-offset: 3px;
+}
+.modal.settings-modal .settings-info {
+  align-items: flex-start;
+  gap: 11px;
+  padding: 16px 0 17px;
+  color: rgb(235 234 233 / 56%);
+}
+.modal.settings-modal .settings-info > svg {
+  margin-top: 2px;
+  color: rgb(235 234 233 / 62%);
+}
+.modal.settings-modal .settings-info p {
+  color: rgb(235 234 233 / 60%);
+  font-size: 11px;
+  line-height: 1.6;
+}
+/* Full crimson settings action */
+.modal.settings-modal .button.danger.wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(105deg, #ff3150 0%, #f51f43 58%, #eb1d3e 100%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  transition: background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.modal.settings-modal .button.danger.wide:hover {
+  background: linear-gradient(105deg, #ff405c 0%, #fb294b 58%, #f32243 100%);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 22%);
+}
+.modal.settings-modal .button.danger.wide:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 82%);
+  outline-offset: 3px;
+}
+
+/* ---- Leave / end room ---- */
+.modal.leave-room-modal .modal-subtitle,
+.modal.end-room-modal .modal-subtitle {
+  margin-bottom: 22px;
+  font-size: 14px;
+}
+.modal.leave-room-modal .confirm-actions,
+.modal.end-room-modal .confirm-actions {
+  align-items: center;
+  margin-top: 24px;
+}
+.modal.leave-room-modal .confirm-actions .button,
+.modal.end-room-modal .confirm-actions .button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  gap: 9px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 620;
+}
+.modal.leave-room-modal .confirm-actions .button.secondary,
+.modal.end-room-modal .confirm-actions .button.secondary {
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 3%);
+  color: rgb(247 246 245 / 91%);
+}
+.modal.leave-room-modal .confirm-actions .button.secondary:hover,
+.modal.end-room-modal .confirm-actions .button.secondary:hover {
+  border-color: rgb(255 255 255 / 25%);
+  background: rgb(255 255 255 / 8%);
+}
+
+/* Glass dialogs: small screens */
+@media (max-width: 640px) {
+  .modal-backdrop:has(.modal.media-modal),
+  .modal-backdrop:has(.modal.share-modal),
+  .modal-backdrop:has(.modal.settings-modal),
+  .modal-backdrop:has(.modal.leave-room-modal),
+  .modal-backdrop:has(.modal.end-room-modal) {
+    padding: 12px;
+  }
+  .modal.media-modal,
+  .modal.share-modal,
+  .modal.settings-modal,
+  .modal.leave-room-modal,
+  .modal.end-room-modal {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    padding: 25px 19px 20px;
+    border-radius: 21px;
+  }
+  .modal.media-modal .modal-close,
+  .modal.share-modal .modal-close,
+  .modal.settings-modal .modal-close,
+  .modal.leave-room-modal .modal-close,
+  .modal.end-room-modal .modal-close {
+    top: 16px;
+    right: 14px;
+    width: 30px;
+    height: 30px;
+  }
+  .modal.media-modal h2,
+  .modal.share-modal h2,
+  .modal.settings-modal h2,
+  .modal.leave-room-modal h2,
+  .modal.end-room-modal h2 {
+    max-width: calc(100% - 38px);
+    font-size: 23px;
+  }
+  .modal.media-modal .modal-subtitle,
+  .modal.share-modal .modal-subtitle,
+  .modal.settings-modal .modal-subtitle,
+  .modal.leave-room-modal .modal-subtitle,
+  .modal.end-room-modal .modal-subtitle {
+    margin-right: 24px;
+    margin-bottom: 18px;
+    font-size: 12px;
+  }
+
+  .media-link-form {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .media-link-form > label,
+  .media-link-form.is-embed > label:nth-of-type(2) {
+    grid-column: 1;
+  }
+  .entry-tabs {
+    margin-bottom: 18px;
+  }
+  .entry-tabs > button {
+    min-height: 49px;
+    padding: 0 7px;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .entry-tabs > button svg {
+    width: 15px;
+    height: 15px;
+  }
+  .modal.media-modal label > input,
+  .modal.media-modal label > select {
+    min-height: 48px;
+  }
+  .modal.media-modal .button.primary.wide {
+    min-height: 52px;
+  }
+
+  .modal.share-modal .share-code {
+    padding: 19px 14px 17px;
+  }
+  .modal.share-modal .share-code > strong {
+    font-size: 32px;
+    letter-spacing: 7px;
+  }
+  .modal.share-modal .input-action > input {
+    padding-inline: 9px;
+    font-size: 11px;
+  }
+
+  .modal.settings-modal .setting-row {
+    gap: 14px;
+    padding: 15px 0;
+  }
+  .modal.settings-modal .setting-row small {
+    max-width: 230px;
+  }
+
+  .modal.leave-room-modal .modal-subtitle,
+  .modal.end-room-modal .modal-subtitle {
+    margin-bottom: 19px;
+  }
+  .modal.leave-room-modal .confirm-actions,
+  .modal.end-room-modal .confirm-actions {
+    gap: 9px;
+  }
+  .modal.leave-room-modal .confirm-actions .button,
+  .modal.end-room-modal .confirm-actions .button {
+    min-height: 46px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .modal.leave-room-modal .confirm-actions,
+  .modal.end-room-modal .confirm-actions {
+    flex-direction: column-reverse;
+  }
+  .modal.leave-room-modal .confirm-actions .button,
+  .modal.end-room-modal .confirm-actions .button {
+    width: 100%;
+    flex-basis: auto;
+  }
+}
+@media (max-height: 680px) and (min-width: 641px) {
+  .modal.media-modal {
+    max-height: calc(100dvh - 28px);
+    padding-top: 22px;
+    padding-bottom: 20px;
+  }
+  .entry-tabs {
+    margin-bottom: 15px;
+  }
+  .entry-tabs > button {
+    min-height: 46px;
+  }
+  .modal.media-modal label {
+    margin-bottom: 11px;
+  }
+  .modal.media-modal label > input,
+  .modal.media-modal label > select {
+    min-height: 44px;
+  }
+  .modal.media-modal .button.primary.wide {
+    min-height: 48px;
+  }
+}
+
+/* 6. ENTRY SCREENS ------------------------------------------------------- */
 /* Create and Join are one compact composition, twice. Nothing is boxed:
    the INFLIX wordmark, the mode switcher and the form column form one
-   connected, centered stack â€” every gap between them is a fixed, chosen
+   connected, centred stack — every gap between them is a fixed, chosen
    measurement, so the rhythm never stretches with the viewport. A bare
    arrow sits in the top-left corner and the privacy line at the floor.
    Every measurement lives in shared tokens on .entry, so both modes are
    pixel-identical and flipping between them only changes the words and
-   the second pill. The room is lit from above: a visible, soft burgundy
-   glow gathered behind the upper-center content, fading to near-black by
+   the second pill. The room is lit from above: a soft burgundy glow
+   gathered behind the upper-centre content, fading to near-black by
    mid-page, fine grain over everything. Motion is a single soft entrance,
-   replayed when the mode flips, plus small hover and focus feedback â€”
-   nothing drifts, nothing pulses. */
+   replayed when the mode flips, plus small hover and focus feedback. */
 .entry {
   --col: 384px;
   --pill-h: 53px;
@@ -2508,9 +3107,8 @@ input[type='file']::file-selector-button {
   overflow-x: clip;
 }
 
-/* The light. One visible wine source high in the room, gathered behind the
-   lockup and the headline, a whisper of neutral lift behind the column,
-   grain over everything. Fixed and still. */
+/* The light: one wine source high in the room, a whisper of neutral lift
+   behind the column, grain over everything. Fixed and still. */
 .entry-light {
   position: fixed;
   inset: 0;
@@ -2531,8 +3129,7 @@ input[type='file']::file-selector-button {
   mix-blend-mode: overlay;
 }
 
-/* Back: no pill, no chrome â€” a small arrow in the corner that leans into
-   its hover. */
+/* Back: no pill, no chrome — a small arrow in the corner that leans into its hover. */
 .entry-back {
   position: absolute;
   top: 26px;
@@ -2552,24 +3149,23 @@ input[type='file']::file-selector-button {
 .entry-back svg {
   transition: translate var(--t-fast);
 }
-.entry-back:hover {
+.entry-back:hover,
+.entry-back:active {
   color: var(--ink);
 }
 .entry-back:hover svg {
   translate: -2px 0;
 }
-.entry-back:active {
-  color: var(--ink);
-}
-.entry-back:focus-visible {
+.entry-back:focus-visible,
+.entry-mark:focus-visible,
+.entry-switch button:focus-visible {
   outline: 1px solid rgb(255 255 255 / 0.35);
   outline-offset: 4px;
 }
 
-/* The lockup: wordmark and mode switcher lead the centered column, a
-   fixed 28px above the form block â€” one axis, one rhythm, precise in
-   both modes. Text only, no icon. The negative margin repays the trailing
-   tracking, so the wordmark sits optically dead-center. */
+/* The lockup: wordmark and mode switcher lead the centred column, one axis,
+   one rhythm. Text only, no icon. The negative margin repays the trailing
+   tracking, so the wordmark sits optically dead-centre. */
 .entry-head {
   position: relative;
   z-index: 2;
@@ -2596,23 +3192,18 @@ input[type='file']::file-selector-button {
 .entry-mark:hover {
   color: #fff;
 }
-.entry-mark:focus-visible {
-  outline: 1px solid rgb(255 255 255 / 0.35);
-  outline-offset: 4px;
-}
 
-/* Mode switcher: an understated text control â€” the current page in ink,
-   the other one a quiet step behind. A fixed box, so Create and Join
-   occupy exactly the same centered geometry â€” the words only trade
-   places inside it. */
+/* Mode switcher: an understated text control — the current page in ink, the
+   other a quiet step behind. A fixed-width box, so Create and Join occupy
+   exactly the same centred geometry; the words only trade places inside it. */
 .entry-switch {
-  width: 180px;            /* was 150px â€” wider so the bigger type still breathes and stays centered */
+  width: 180px;
   margin: 28px 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;               /* was 12px â€” scales with the text so the dot spacing stays balanced */
-  font-size: 17.5px;       /* was 15.5px â€” noticeably larger, still quieter than the headline */
+  gap: 14px;
+  font-size: 17.5px;
   letter-spacing: 0.01em;
 }
 .entry-switch span[aria-current] {
@@ -2632,12 +3223,10 @@ input[type='file']::file-selector-button {
   color: var(--ink);
 }
 .entry-switch button:focus-visible {
-  outline: 1px solid rgb(255 255 255 / 0.35);
-  outline-offset: 4px;
   border-radius: 2px;
 }
 .entry-switch i {
-  width: 4px;            /* was 3px â€” grows with the text */
+  width: 4px;
   height: 4px;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.3);
@@ -2651,21 +3240,21 @@ input[type='file']::file-selector-button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  /* A touch more room below than above: the column floats a little high
-     of center, the way a well-hung frame does. */
+  /* A touch more room below than above: the column floats a little high of
+     centre, the way a well-hung frame does. */
   padding: 0 24px clamp(40px, 9vh, 110px);
 }
-/* The column itself, hanging 32px below the switcher. One soft entrance;
-   the mode key replays it. */
+/* The column itself, hanging 32px below the switcher. One soft entrance; the
+   mode key replays it. */
 .entry-stage {
   width: min(var(--col), 100%);
   margin-top: 32px;
   animation: e-rise 0.55s var(--ease-out) 0.08s both;
 }
 
-/* One line of type, literally: on desktop the headline never wraps, so
-   Join's longer sentence keeps the exact same footprint as Create's â€”
-   it simply runs a touch past the column, the way a lockup would. */
+/* One line of type, literally: on desktop the headline never wraps, so Join's
+   longer sentence keeps the same footprint as Create's — it simply runs a
+   touch past the column, the way a lockup would. */
 .entry-title {
   margin: 0 0 10px;
   font-size: clamp(29px, 22px + 1vw, 36px);
@@ -2692,10 +3281,9 @@ input[type='file']::file-selector-button {
   flex-direction: column;
 }
 
-/* Pill fields â€” the whole interaction. A dark translucent charcoal surface
-   with a faint glass sheen, full pill geometry, nothing else inside. The
-   placeholder speaks for the field and yields to the value as you type;
-   focus and hover are a small change of border, surface and light. */
+/* Pill fields — the whole interaction. A dark translucent charcoal surface
+   with a faint glass sheen and full pill geometry. The placeholder speaks for
+   the field and yields to the value as you type. */
 .pill {
   display: flex;
   align-items: center;
@@ -2741,12 +3329,10 @@ input[type='file']::file-selector-button {
   opacity: 1;
   font-weight: 400;
 }
-/* The code rides a touch of tracking while you type â€” the sanitizer
-   upper-cases the value, so no text-transform is needed and the
-   placeholder keeps the same sentence case, size and color as every
-   other field. The explicit family and the placeholder reset here fence
-   off the legacy .code-input rules the share dialog still uses. Empty,
-   the field reads exactly like its neighbors. */
+/* The code rides a touch of tracking while you type — the sanitiser
+   upper-cases the value. The explicit family and placeholder reset fence off
+   the legacy .code-input rules the share dialog still uses. Empty, the field
+   reads exactly like its neighbours. */
 .entry .pill .code-input {
   font-family: var(--font-body);
   letter-spacing: 0.1em;
@@ -2760,8 +3346,8 @@ input[type='file']::file-selector-button {
   letter-spacing: normal;
 }
 
-/* The hint slot: one fixed-height line under the fields, in both modes,
-   so the column never shifts between them. */
+/* The hint slot: one fixed-height line under the fields, in both modes, so
+   the column never shifts between them. */
 .entry-hint {
   margin: 2px 0 0;
   min-height: 17px;
@@ -2772,7 +3358,7 @@ input[type='file']::file-selector-button {
   text-align: center;
 }
 
-/* Errors keep the calm: a quiet centered line, no box. */
+/* Errors keep the calm: a quiet centred line, no box. */
 .entry .form-error {
   margin: 10px 0 0;
   padding: 0;
@@ -2785,32 +3371,31 @@ input[type='file']::file-selector-button {
   text-align: center;
 }
 
-/* The action: a full pill of restrained crimson â€” one accent in the
-   composition â€” lit softly from above, lifted by a hairline highlight
-   and a quiet ambient shadow. */
+/* The action: a full pill of restrained crimson — one accent in the
+   composition — lit softly from above. */
 .entry .button.primary {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 52%),
-    color-mix(in srgb, var(--crimson) 84%, #000);
+    color-mix(in srgb, var(--crimson) 96%, #000);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.12),
-    0 14px 34px -16px rgb(194 38 63 / 0.55);
+    0 14px 34px -16px rgb(255 41 72 / 0.48);
 }
 .entry .button.primary:hover:not(:disabled) {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0) 52%),
-    color-mix(in srgb, var(--crimson) 94%, #000);
+    var(--crimson);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 16px 36px -16px rgb(194 38 63 / 0.65);
+    0 16px 36px -16px rgb(255 41 72 / 0.58);
 }
 .entry .button.primary:active:not(:disabled) {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 52%),
-    color-mix(in srgb, var(--crimson) 74%, #000);
+    color-mix(in srgb, var(--crimson) 88%, #000);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.09),
-    0 8px 22px -14px rgb(194 38 63 / 0.5);
+    0 8px 22px -14px rgb(255 41 72 / 0.42);
 }
 .entry-cta {
   width: 100%;
@@ -2897,30 +3482,390 @@ input[type='file']::file-selector-button {
   }
 }
 
-/* 9. REDUCED MOTION ------------------------------------------------------ */
+
+/* INFLIX NAVBAR INSTALL CAPSULE */
+
+@property --inflix-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.inflix-install-navbar {
+  position: static;
+  z-index: auto;
+  flex: 0 0 auto;
+  animation: none;
+}
+
+.inflix-install-navbar .inflix-install-content {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 5px 15px 5px 12px;
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #151517, #0e0e10);
+  box-shadow: 0 3px 14px rgb(0 0 0 / 22%);
+}
+
+/* Animated travelling border */
+.inflix-install-navbar .inflix-install-content::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  padding: 1.2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--inflix-angle),
+    transparent 0deg,
+    transparent 245deg,
+    rgb(255 36 62 / 12%) 285deg,
+    rgb(255 36 62 / 75%) 315deg,
+    #ff263f 330deg,
+    rgb(255 36 62 / 75%) 345deg,
+    transparent 360deg
+  );
+
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+
+  pointer-events: none;
+  animation: inflix-border-travel 3.5s linear infinite;
+}
+
+/* INFLIX logo */
+.inflix-install-icon-button {
+  position: relative;
+  z-index: 1;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #f0142f;
+  cursor: pointer;
+}
+
+.inflix-install-icon-button img {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+/* Install label */
+.inflix-install-label-button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f4f4f5;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.inflix-install-label-button:hover {
+  color: #ff5369;
+}
+
+/* Continuous rotation */
+@keyframes inflix-border-travel {
+  from {
+    --inflix-angle: 0deg;
+  }
+  to {
+    --inflix-angle: 360deg;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  .inflix-install-navbar .inflix-install-content::before,
+  .inflix-install-navbar .inflix-install-content::after {
+    animation: none;
   }
-  *,
-  *:before,
-  *:after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+}
+
+
+
+/* INFLIX COMPACT CINEMATIC INSTALL BANNER */
+
+.inflix-install-floating {
+  position: fixed;
+  z-index: 120;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: auto;
+  width: min(500px, calc(100vw - 40px));
+  transform: none;
+  animation: inflix-banner-enter 450ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.inflix-install-floating .inflix-install-content {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  min-height: 88px;
+  box-sizing: border-box;
+  padding: 13px 16px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: linear-gradient(125deg, #191416 0%, #101012 65%, #1a1013 100%);
+  box-shadow: 0 12px 38px rgb(0 0 0 / 42%);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* Logo */
+
+.inflix-install-banner-logo {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #ff263e, #d90020);
+}
+
+.inflix-install-banner-logo img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+/* Message */
+
+.inflix-install-banner-copy {
+  min-width: 0;
+}
+
+.inflix-install-banner-copy h3 {
+  margin: 0 0 5px;
+  color: #f7f5f5;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.25;
+}
+
+.inflix-install-banner-copy p {
+  margin: 0;
+  color: rgb(238 235 236 / 70%);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* Install action */
+
+.inflix-install-banner-action {
+  min-width: 120px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(110deg, #ff263f, #df0026);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 180ms ease, filter 180ms ease;
+}
+
+.inflix-install-banner-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.inflix-install-banner-action:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+}
+
+/* Separate circular close control */
+
+.inflix-install-floating .inflix-install-dismiss {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  z-index: 5;
+  width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 17%);
+  border-radius: 50%;
+  background: #202023;
+  color: rgb(255 255 255 / 75%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.inflix-install-floating .inflix-install-dismiss:hover {
+  background: #333338;
+  color: white;
+}
+
+/* Landing-only travelling border */
+
+.inflix-install-animated .inflix-install-content::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  padding: 1.2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--inflix-angle),
+    transparent 0deg,
+    transparent 245deg,
+    rgb(255 35 64 / 25%) 285deg,
+    rgb(255 35 64 / 85%) 315deg,
+    #ff263f 330deg,
+    rgb(255 35 64 / 75%) 345deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: inflix-border-travel 3.5s linear infinite;
+}
+
+/* Keep content above the animated border.
+   IMPORTANT: Never override the dismiss button's absolute positioning. */
+
+.inflix-install-animated .inflix-install-content > *:not(.inflix-install-dismiss) {
+  position: relative;
+  z-index: 1;
+}
+
+.inflix-install-animated .inflix-install-content > .inflix-install-dismiss {
+  position: absolute;
+  z-index: 5;
+}
+
+@keyframes inflix-banner-enter {
+  from {
+    opacity: 0;
+    translate: 0 12px;
   }
-  .landing [data-reveal] {
+  to {
     opacity: 1;
-    translate: none;
+    translate: 0 0;
   }
-  .l-lit {
-    opacity: 1;
+}
+
+/* Mobile */
+
+@media (max-width: 600px) {
+  .inflix-install-floating {
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    width: calc(100vw - 28px);
   }
-  .l-track {
-    --fill: 3;
+
+  .inflix-install-floating .inflix-install-content {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 9px;
+    min-height: 70px;
+    padding: 10px 12px;
+    border-radius: 999px;
   }
-  .l-bloom {
-    opacity: 1;
+
+  .inflix-install-banner-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .inflix-install-banner-logo img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .inflix-install-banner-copy h3 {
+    font-size: 13px;
+  }
+
+  .inflix-install-banner-copy p {
+    font-size: 10px;
+  }
+
+  .inflix-install-banner-action {
+    grid-column: auto;
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .inflix-install-banner-action svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+/* Reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .inflix-install-floating {
+    animation: none;
+  }
+
+  .inflix-install-animated .inflix-install-content::before {
+    animation: none;
+  }
+}
+
+
+/* Reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .inflix-install-floating {
+    animation: none;
+  }
+
+  .inflix-install-animated .inflix-install-content::before {
+    animation: none;
   }
 }

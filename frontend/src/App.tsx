@@ -470,11 +470,13 @@ export default function App() {
         </>
       )}
       {dialog === 'share' && room && (
-        <Modal
-          title="Better with your people."
-          subtitle="Send an invite. Save them a seat."
-          onClose={closeDialog}
-        >
+       <Modal
+        title="Better with your people."
+        subtitle="Send an invite. Save them a seat."
+        onClose={closeDialog}
+        className="share-modal"
+        showSymbol={false}
+      >
           <div className="share-code">
             <span>YOUR ROOM CODE</span>
             <strong>{room.code}</strong>
@@ -489,7 +491,6 @@ export default function App() {
               <input
                 readOnly
                 value={`${location.origin}/room/${room.code}`}
-                onFocus={(e) => e.target.select()}
               />
               <button
                 className="icon-button"

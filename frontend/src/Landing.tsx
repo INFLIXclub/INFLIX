@@ -21,6 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
+import InstallPill from './InstallPill';
 
 const categories = [
   {
@@ -229,7 +230,24 @@ export default function Landing({
   const [muted, setMuted] = useState(true);
   const [demoError, setDemoError] = useState(false);
   const selected = categories[tab];
+  const [installVisible, setInstallVisible] = useState(false);
+  useEffect(() => {
+  const section = root.current?.querySelector('.l-manifesto');
+  if (!section) return;
 
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      if (entry.isIntersecting) {
+        setInstallVisible(true);
+        observer.disconnect();
+      }
+    },
+    { threshold: 0.15 },
+  );
+
+  observer.observe(section);
+  return () => observer.disconnect();
+}, []);
 useLandingMotion(root);
 
 // Progressive navbar scroll animation
@@ -746,6 +764,10 @@ function toggleDemo() {
             </p>
           )}
         </Modal>
+      )}
+
+      {installVisible && (
+        <InstallPill placement="floating" dismissible animated />
       )}
     </div>
   );

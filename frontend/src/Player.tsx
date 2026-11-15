@@ -7,7 +7,6 @@ import {
   Music2,
   Pause,
   Play,
-  Plus,
   RotateCcw,
   RotateCw,
   SkipForward,
@@ -819,30 +818,22 @@ export default function Player({
         />
         {!media && (
           <div className="player-empty">
-            <div className="empty-orbits">
-              <div />
-              <div />
-              <span>
-                <Film size={32} strokeWidth={1.3} />
-              </span>
-            </div>
-            <span className="eyebrow">THE BEST SEAT IS RIGHT HERE</span>
-            <h2>What are we watching?</h2>
-            <p>
-              {canAdd
-                ? 'Add something you love. Make a moment of it.'
-                : 'The host is picking something good. Settle in.'}
-            </p>
-            {canAdd && (
-              <button className="button primary" onClick={onAdd}>
-                <Plus size={18} />
-                Choose something to watch
-              </button>
-            )}
-            <span className="empty-formats">
-              MOVIES <i /> VIDEOS <i /> MUSIC <i /> LIVE STREAMS
-            </span>
-          </div>
+          <h2>So, what are we watching tonight?</h2>
+
+          <p>
+            Find something crazy to watch, bring your favourite people along, grab a sandwich, and let the night unfold.
+          </p>
+
+          {canAdd && (
+            <button className="button primary" onClick={onAdd}>
+              Dive IN →
+            </button>
+          )}
+
+          <span className="empty-formats">
+            MOVIES <i /> VIDEOS <i /> SONGS <i /> LIVESTREAMS
+          </span>
+        </div>
         )}
         {audio && (
           <div className="audio-art">

@@ -20,7 +20,6 @@ import {
   Settings,
   ShieldCheck,
   Smile,
-  Upload,
   User,
   UserPlus,
   Users,
@@ -41,8 +40,9 @@ import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
 import { embedFor } from './embeds';
-import { checkFile, fileKind, fileTitle, uploadMedia } from './uploads';
+import { fileKind, fileTitle } from './uploads';
 import { chooseLocal, localUrl } from './localFiles';
+import InstallPill from './InstallPill';
 
 // The four companion panels. Chat is open on arrival, beside the movie; the dock or the
 // panel's own tabs switch between them, and the dock's selected item closes the panel again.
@@ -93,12 +93,11 @@ export default function WatchRoom({
     return () => clearTimeout(timer);
   }, [panel]);
   const [modal, setModal] = useState<'media' | 'settings' | 'leave' | 'close' | null>(null);
-  const [mediaTab, setMediaTab] = useState<'link' | 'file' | 'local'>('link');
+  const [mediaTab, setMediaTab] = useState<'link' | 'local'>('link');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [mediaTitle, setMediaTitle] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
-  const [mediaKind, setMediaKind] = useState<'video' | 'audio'>('video');
+  const [mediaKind] = useState<'video' | 'audio'>('video');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -337,30 +336,6 @@ export default function WatchRoom({
       setBusy(false);
     }
   }
-  async function shareFile() {
-    if (!mediaFile || busy) return;
-    if (!canAdd) {
-      setFormError('Ask the host to let you add to the queue.');
-      return;
-    }
-    setBusy(true);
-    setFormError('');
-    setProgress(0);
-    try {
-      const { url, kind } = await uploadMedia(
-        mediaFile,
-        { code: room.code, id: identity.id, token: identity.token },
-        setProgress,
-      );
-      setMediaFile(null);
-      await addMedia({ title: mediaTitle.trim() || fileTitle(mediaFile), url, kind });
-    } catch (e) {
-      setFormError((e as Error).message);
-      setBusy(false);
-    } finally {
-      setProgress(null);
-    }
-  }
   // Plays from this device without uploading, and streams from it to everyone else as they watch.
   async function playLocal() {
     const kind = mediaFile && fileKind(mediaFile);
@@ -395,10 +370,11 @@ export default function WatchRoom({
           <span>{room.name}</span>
           <small>
             <User size={11} />
-            {online} of 8
+            {online}  online
           </small>
         </div>
         <div className="room-header-actions">
+          <InstallPill placement="navbar" />
           <button
             className="room-code"
             onClick={async () => {
@@ -531,18 +507,17 @@ export default function WatchRoom({
                         {initials(message.name)}
                       </span>
                       <div>
-                        <div className="message-meta">
-                          <strong>
-                            {message.name}
-                            {message.personId === identity.id && <small> you</small>}
-                          </strong>
-                          <time>
-                            {new Date(message.at).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </time>
-                        </div>
+                        {message.personId !== identity.id && (
+                          <div className="message-meta">
+                            <strong>{message.name}</strong>
+                            <time>
+                              {new Date(message.at).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </time>
+                          </div>
+                        )}
                         <p>{message.text}</p>
                       </div>
                     </div>
@@ -894,28 +869,22 @@ export default function WatchRoom({
           title="What’s the mood tonight?"
           subtitle="A great watch. A favorite song. Something worth sharing."
           onClose={closeModal}
+          className="media-modal"
         >
-          <div className="entry-tabs">
+          <div className={`entry-tabs ${mediaTab === 'local' ? 'is-local' : 'is-link'}`} role="tablist" aria-label="Media source">
             <button
               className={mediaTab === 'link' ? 'active' : ''}
+              role="tab"
+              aria-selected={mediaTab === 'link'}
               onClick={() => setMediaTab('link')}
             >
               <Link2 size={15} />
               Paste a link
             </button>
             <button
-              className={mediaTab === 'file' ? 'active' : ''}
-              onClick={() => {
-                setMediaTab('file');
-                setMediaFile(null);
-                setFormError('');
-              }}
-            >
-              <Upload size={15} />
-              From your device
-            </button>
-            <button
               className={mediaTab === 'local' ? 'active' : ''}
+              role="tab"
+              aria-selected={mediaTab === 'local'}
               onClick={() => {
                 setMediaTab('local');
                 setMediaFile(null);
@@ -926,207 +895,147 @@ export default function WatchRoom({
               Play without uploading
             </button>
           </div>
-          {mediaTab === 'link' ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void addMedia({
-                  title: mediaTitle.trim(),
-                  url: mediaUrl.trim(),
-                  kind: isEmbedLink ? 'video' : mediaKind,
-                });
-              }}
-            >
-              <label>
-                Media link
-                <input
-                  type="url"
-                  value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
-                  placeholder="https://example.com/a-great-movie.mp4"
-                  maxLength={2048}
-                  required
-                />
-                <small>
-                  YouTube, Vimeo, Facebook, or Twitch links, or any direct video, audio, or HLS
-                  (.m3u8) link. The source must allow playback in your browser.
-                </small>
-              </label>
-              <label>
-                Give it a title
-                <input
-                  value={mediaTitle}
-                  onChange={(e) => setMediaTitle(e.target.value)}
-                  placeholder="Something everyone should see"
-                  required
-                  maxLength={100}
-                />
-              </label>
-              {!isEmbedLink && (
-                <label>
-                  Type
-                  <select
-                    value={mediaKind}
-                    onChange={(e) => setMediaKind(e.target.value as 'video' | 'audio')}
-                  >
-                    <option value="video">Video / live stream</option>
-                    <option value="audio">Music / audio</option>
-                  </select>
-                </label>
-              )}
-              <p className="source-note">
-                {isYouTubeLink
-                  ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
-                  : isEmbedLink
-                    ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
-                    : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
-              </p>
-              {formError && (
-                <p className="form-error" role="alert">
-                  {formError}
-                </p>
-              )}
-              <button className="button primary wide" disabled={busy}>
-                {busy ? (
-                  <LoaderCircle className="spin" size={18} />
-                ) : (
-                  <>
-                    <Plus size={17} />
-                    Add to our queue
-                  </>
-                )}
-              </button>
-            </form>
-          ) : mediaTab === 'file' ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void shareFile();
-              }}
-            >
-              <label>
-                Video or song
-                <input
-                  type="file"
-                  accept="video/*,audio/*"
-                  disabled={busy}
-                  required
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    const problem = file ? checkFile(file) : '';
-                    setFormError(problem);
-                    setMediaFile(problem ? null : file);
-                    if (problem) e.target.value = '';
-                    else if (file) setMediaTitle(fileTitle(file));
-                  }}
-                />
-                <small>
-                  Up to 100 MB. MP4, WebM, MP3, M4A, and other formats your browser can play.
-                </small>
-              </label>
-              <label>
-                Give it a title
-                <input
-                  value={mediaTitle}
-                  onChange={(e) => setMediaTitle(e.target.value)}
-                  placeholder="Something everyone should see"
-                  required
-                  maxLength={100}
-                />
-              </label>
-              <p className="source-note">
-                It’s uploaded once and streamed to everyone in this room, then deleted when it
-                leaves the queue or the room closes.
-              </p>
-              {progress !== null && (
-                <div
-                  className="upload-progress"
-                  role="progressbar"
-                  aria-label="Upload progress"
-                  aria-valuenow={progress}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <span style={{ width: `${progress}%` }} />
-                </div>
-              )}
-              {formError && (
-                <p className="form-error" role="alert">
-                  {formError}
-                </p>
-              )}
-              <button className="button primary wide" disabled={busy || !mediaFile}>
-                {busy ? (
-                  <>
-                    <LoaderCircle className="spin" size={18} />
-                    {progress !== null ? `Uploading… ${progress}%` : null}
-                  </>
-                ) : (
-                  <>
-                    <Upload size={17} />
-                    Upload and add to our queue
-                  </>
-                )}
-              </button>
-            </form>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void playLocal();
-              }}
-            >
-              <label>
-                Video or song
-                <input
-                  type="file"
-                  accept="video/*,audio/*"
-                  disabled={busy}
-                  required
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    const problem = file && !fileKind(file) ? 'Choose a video or audio file.' : '';
-                    setFormError(problem);
-                    setMediaFile(problem ? null : file);
-                    if (problem) e.target.value = '';
-                    else if (file) setMediaTitle(fileTitle(file));
-                  }}
-                />
-                <small>
-                  Any size. MP4, WebM, MP3, M4A, and other formats your browser can play.
-                </small>
-              </label>
-              <label>
-                Give it a title
-                <input
-                  value={mediaTitle}
-                  onChange={(e) => setMediaTitle(e.target.value)}
-                  placeholder="Something everyone should see"
-                  required
-                  maxLength={100}
-                />
-              </label>
-              <p className="source-note">
-                No waiting for an upload: it starts right away and streams from your device to
-                everyone in the room as you watch, in sync. Keep this page open while it plays.
-              </p>
-              {formError && (
-                <p className="form-error" role="alert">
-                  {formError}
-                </p>
-              )}
-              <button className="button primary wide" disabled={busy || !mediaFile}>
-                {busy ? (
-                  <LoaderCircle className="spin" size={18} />
-                ) : (
-                  <>
-                    <Plus size={17} />
-                    Add to our queue
-                  </>
-                )}
-              </button>
-            </form>
-          )}
+
+{mediaTab === 'link' ? (
+  <form
+    className={`media-form media-link-form${isEmbedLink ? ' is-embed' : ''}`}
+    onSubmit={(e) => {
+      e.preventDefault();
+      void addMedia({
+        title: mediaTitle.trim(),
+        url: mediaUrl.trim(),
+        kind: isEmbedLink ? 'video' : mediaKind,
+      });
+    }}
+  >
+    <label>
+      Media link
+      <input
+        type="url"
+        value={mediaUrl}
+        onChange={(e) => setMediaUrl(e.target.value)}
+        placeholder="https://example.com/a-great-movie.mp4"
+        maxLength={2048}
+        required
+      />
+      <small>
+        YouTube, Instagram, Facebook, Twitch links, or direct video and audio links. The source must allow playback in your browser.
+      </small>
+    </label>
+
+    <label className="media-title-field">
+      Give it a title
+      <input
+        value={mediaTitle}
+        onChange={(e) => setMediaTitle(e.target.value)}
+        placeholder="Something everyone should see"
+        required
+        maxLength={100}
+      />
+    </label>
+
+    <p className="source-note">
+      {isYouTubeLink
+        ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
+        : isEmbedLink
+          ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
+          : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
+    </p>
+
+    {formError && (
+      <p className="form-error" role="alert">
+        {formError}
+      </p>
+    )}
+
+    <button
+      className={`button primary wide${mediaUrl.trim() && (() => {
+        try {
+          const url = new URL(mediaUrl.trim());
+          return url.protocol === 'https:' || url.protocol === 'http:';
+        } catch {
+          return false;
+        }
+      })() ? ' is-ready' : ''}`}
+      disabled={busy || !mediaUrl.trim() || !/^https?:\/\/.+/i.test(mediaUrl.trim())}
+    >
+      {busy ? (
+        <LoaderCircle className="spin" size={18} />
+      ) : (
+        <>
+          <Plus size={17} />
+          Add to our queue
+        </>
+      )}
+    </button>
+  </form>
+) : (
+  <form
+    className="media-form media-local-form"
+    onSubmit={(e) => {
+      e.preventDefault();
+      void playLocal();
+    }}
+  >
+    <label>
+      Video or song
+      <input
+        type="file"
+        accept="video/*,audio/*"
+        disabled={busy}
+        required
+        onChange={(e) => {
+          const file = e.target.files?.[0] || null;
+          const problem = file && !fileKind(file) ? 'Choose a video or audio file.' : '';
+          setFormError(problem);
+          setMediaFile(problem ? null : file);
+          if (problem) e.target.value = '';
+          else if (file) setMediaTitle(fileTitle(file));
+        }}
+      />
+      <small>
+        Any size. MP4, WebM, MP3, M4A, and other formats your browser can play.
+      </small>
+    </label>
+
+    <label className="media-title-field">
+      Give it a title
+      <input
+        value={mediaTitle}
+        onChange={(e) => setMediaTitle(e.target.value)}
+        placeholder="Something everyone should see"
+        required
+        maxLength={100}
+      />
+    </label>
+
+    <p className="source-note">
+      No waiting for an upload: it starts right away and streams from your device to
+      everyone in the room as you watch, in sync.
+    </p>
+
+    {formError && (
+      <p className="form-error" role="alert">
+        {formError}
+      </p>
+    )}
+
+    <button
+      className={`button primary wide${mediaFile && fileKind(mediaFile) ? ' is-ready' : ''}`}
+      disabled={busy || !mediaFile || !fileKind(mediaFile)}
+    >
+      {busy ? (
+        <LoaderCircle className="spin" size={18} />
+      ) : (
+        <>
+          <Plus size={17} />
+          Add to our queue
+        </>
+      )}
+    </button>
+  </form>
+)}
+
         </Modal>
       )}
       {modal === 'settings' && isHost && (
@@ -1134,6 +1043,8 @@ export default function WatchRoom({
           title="Your room. Your rules."
           subtitle="Keep the good times comfortable for everyone."
           onClose={closeModal}
+          className="settings-modal"
+          showSymbol={false}
         >
           <div className="setting-row">
             <span>
@@ -1188,6 +1099,8 @@ export default function WatchRoom({
                 : 'You can come back with the same room link while the room is active.'
           }
           onClose={closeModal}
+          className={modal === 'close' ? 'end-room-modal' : 'leave-room-modal'}
+          showSymbol={false}
         >
           <div className="confirm-actions">
             <button className="button secondary" onClick={closeModal}>
@@ -1209,6 +1122,7 @@ export default function WatchRoom({
           </div>
         </Modal>
       )}
+      <InstallPill placement="floating" dismissible />
     </div>
   );
 }
