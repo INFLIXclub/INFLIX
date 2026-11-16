@@ -567,12 +567,12 @@ function toggleDemo() {
         {/* 7. Together: chat, laughter and reactions over the music image */}
         <section className="l-together" data-progress>
           <div className="l-together-bg" aria-hidden="true">
-            <img src="/images/music.jpg" alt="" loading="lazy" />
+            <img src="/images/anime.jpg" alt="" loading="lazy" />
           </div>
           <div className="l-together-in content-width">
             <div className="l-together-copy" data-reveal>
               <span className="l-kick">Chat, laugh, react</span>
-              <h2 className="l-h2">Hear the laugh. Catch the reaction.</h2>
+              <h2 className="l-h2">Grab Your Anime. Get Hooked.</h2>
               <p className="l-lede">
                 Live chat, quick reactions and voice or video whenever you want them, right over the
                 picture.
@@ -685,7 +685,7 @@ function toggleDemo() {
         {/* 10. The ending: one image, one message, one signature */}
         <section className="l-finale" data-progress>
           <div className="l-finale-bg" aria-hidden="true">
-            <img src="/images/adventure.jpg" alt="" loading="lazy" />
+            <img src="/images/music.jpg" alt="" loading="lazy" />
           </div>
           <div className="l-finale-in">
             <span className="l-pill l-glass" data-reveal>
