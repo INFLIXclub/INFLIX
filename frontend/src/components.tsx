@@ -12,12 +12,11 @@ export function Brand({ onClick, flat = false }: { onClick?: () => void; flat?: 
         <span>INFLIX</span>
       ) : (
         <>
-          <span className="brand-mark">
-            <i />
-            <Play size={18} fill="currentColor" strokeWidth={1} />
-          </span>
+        <span className="brand-mark">
+          <img src="/favicon.svg" alt="" />
+        </span>
           <span>
-            IN<span className="brand-soft">FLIX</span>
+            INFLIX
           </span>
         </>
       )}

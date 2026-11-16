@@ -319,7 +319,7 @@ function toggleDemo() {
                 <Words text="Different places." />
               </span>
               <span className="l-line" aria-hidden="true">
-                <Words text="Same moment" from={2} tail={<span className="l-dot">.</span>} />
+                <Words text="Same moment." from={2} tail={<span className="l-dot"></span>} />
               </span>
             </h1>
             <p className="l-sub">
