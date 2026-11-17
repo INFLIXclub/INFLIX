@@ -919,7 +919,7 @@ export default function WatchRoom({
         required
       />
       <small>
-        YouTube, Instagram, Facebook, Twitch links, or direct video and audio links. The source must allow playback in your browser.
+        YouTube, Facebook, Twitch, Vimeo links, or direct video and audio links. The source must allow playback in your browser.
       </small>
     </label>
 

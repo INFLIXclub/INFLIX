@@ -135,10 +135,13 @@ const vimeo: Setup = async (mount, url, emit, fail) => {
   };
 };
 
+
 const twitch: Setup = async (mount, url, emit) => {
   await loadScript('https://player.twitch.tv/js/embed/v1.js');
+
   const Twitch = (window as any).Twitch;
   const video = /^\/videos\/(\d+)/.exec(url.pathname)?.[1];
+
   const player = new Twitch.Player(mount, {
     ...(video ? { video } : { channel: url.pathname.split('/')[1] }),
     parent: [location.hostname],
@@ -147,24 +150,43 @@ const twitch: Setup = async (mount, url, emit) => {
     autoplay: false,
     controls: false,
   });
-  await new Promise<void>((resolve) => player.addEventListener(Twitch.Player.READY, resolve));
+
+  await new Promise<void>((resolve) =>
+    player.addEventListener(Twitch.Player.READY, resolve),
+  );
+
+
+  player.addEventListener(Twitch.Player.PLAY, () => emit('buffering'));
+
   player.addEventListener(Twitch.Player.PLAYING, () => emit('playing'));
+
+  player.addEventListener(Twitch.Player.PLAYBACK_BLOCKED, () => {
+    console.warn('[Twitch] Playback was blocked.');
+  });
+
   player.addEventListener(Twitch.Player.PAUSE, () => emit('paused'));
   player.addEventListener(Twitch.Player.ENDED, () => emit('ended'));
+
   return {
     play: () => player.play(),
     pause: () => player.pause(),
     seek: (seconds) => player.seek(seconds),
     time: () => player.getCurrentTime(),
+
     // A live channel has no length.
     duration: () => (video ? player.getDuration() : Infinity),
+
     setVolume(volume, muted) {
       player.setVolume(volume);
       player.setMuted(muted);
     },
-    destroy: () => mount.replaceChildren(),
+
+    destroy() {
+      mount.replaceChildren();
+    },
   };
 };
+
 
 let facebookCount = 0;
 const facebook: Setup = async (mount, url, emit, fail) => {
@@ -234,7 +256,12 @@ export async function createEmbedEngine(
   signal?: AbortSignal,
 ): Promise<YouTubeEngine> {
   const mount = document.createElement('div');
-  mount.className = 'embed-frame';
+mount.className =
+  embed.site === 'twitch'
+    ? 'embed-frame twitch-frame'
+    : embed.site === 'vimeo'
+      ? 'embed-frame vimeo-frame'
+      : 'embed-frame';
   host.replaceChildren(mount);
   let status: Status = 'idle',
     rate = 1,
