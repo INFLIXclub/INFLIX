@@ -3872,3 +3872,49 @@ input[type='file']::file-selector-button {
     animation: none;
   }
 }
+
+/* Paste at the end of your main stylesheet (the one that has .player-controls). */
+
+/* The plain iframe (XVideos) fills the player screen. */
+.youtube-host iframe.plain-embed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* Makes the hidden attribute win over any display rule set on the class. */
+.player-controls[hidden] {
+  display: none !important;
+}
+
+/* For the plain iframe, only the fullscreen button takes clicks; the rest
+   of the bar lets clicks through to the video's own controls. */
+.plain-controls {
+  pointer-events: none;
+}
+.plain-controls .icon-button {
+  pointer-events: auto;
+}
+
+.unsynced-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  pointer-events: none;
+}
+
+.adult-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}

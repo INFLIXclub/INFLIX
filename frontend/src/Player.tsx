@@ -16,7 +16,7 @@ import {
 import type Hls from 'hls.js';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
-import { createEmbedEngine, embedFor } from './embeds';
+import { createEmbedEngine, embedFor, isSyncedEmbed } from './embeds';
 import { onStreamChange, shareFiles, streamWaiting, watchFile } from './fileShare';
 import type { DisplayMode, Engine, Playback, Room } from './types';
 import {
@@ -139,8 +139,12 @@ export default function Player({
   displayModeRef.current = displayMode;
   const media = room.playlist.find((m) => m.id === room.currentId);
   const videoId = media ? youtubeId(media.url) : null;
-  // Another site's embedded player (Vimeo, Facebook, Twitch), driven the same way as YouTube's.
+
   const embed = media && !videoId ? embedFor(media.url) : null;
+  // A plain iframe (XVideos): it has no player API, so it is shown but never synced or driven.
+  const xvideos = embed?.site === 'xvideos';
+  const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
+
   const embedded = !!videoId || !!embed;
   // A file played without uploading: this device's copy, if it has one (whoever added it does).
   const local = media ? localFile(media.url) : null;
@@ -463,8 +467,37 @@ export default function Player({
       youtube: YouTubeEngine | undefined,
       poll: ReturnType<typeof setInterval> | undefined,
       disposed = false;
+
+    // A plain <video>/<audio> source is driven directly by the sync loop.
     if (!embedded) engineRef.current = videoEngine(el);
-    if (embedded) {
+
+    // One chain, so only a single source is ever set up. (Before, an XVideos link also fell
+    // through to the last branch and the hidden <video> tried to load the page as a file.)
+    if (xvideos) {
+      // A plain iframe with no player API: it is shown, but never synced or driven.
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+
+      const iframe = document.createElement('iframe');
+      iframe.src = embed!.url;
+      iframe.title = 'Embedded player';
+      iframe.allow = 'autoplay; fullscreen; picture-in-picture';
+      iframe.allowFullscreen = true;
+      iframe.loading = 'eager';
+      iframe.setAttribute('scrolling', 'no');
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.className = 'plain-embed';
+      // Its own controls still work, but it can't open new tabs or send the page elsewhere
+      // (no allow-popups, no allow-top-navigation), so tapping the video won't leave inflix.
+      iframe.setAttribute(
+        'sandbox',
+        'allow-scripts allow-same-origin allow-presentation allow-forms',
+      );
+
+      host.replaceChildren(iframe);
+      setLoading(false);
+    } else if (embedded) {
       const events = {
         ready: (engine: YouTubeEngine) => {
           if (disposed) return;
@@ -505,17 +538,21 @@ export default function Player({
       };
       (videoId
         ? createYouTubeEngine(host, videoId, events, controller.signal)
-        : createEmbedEngine(host, embed!, events, controller.signal)
+        : syncedEmbed
+          ? createEmbedEngine(host, syncedEmbed, events, controller.signal)
+          : Promise.reject(new Error('Unsupported embedded player.'))
       )
         .then((engine) => {
           if (disposed) engine.destroy();
           else youtube = engine;
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (!disposed) {
             setLoading(false);
             setError(
-              'The player couldn’t load. Check your connection or turn off any blocker for this site, then try again.',
+              error instanceof Error
+                ? error.message
+                : 'The player couldn’t load. Check your connection or turn off any blocker for this site, then try again.',
             );
           }
         });
@@ -573,6 +610,7 @@ export default function Player({
       engineRef.current = null;
       hls?.destroy();
       youtube?.destroy();
+      if (xvideos) host.replaceChildren();
       el.pause();
       el.removeAttribute('src');
       el.load();
@@ -582,13 +620,14 @@ export default function Player({
     engineRef.current?.setVolume(volume, muted || silenced);
   }, [volume, muted, silenced, media?.id]);
   // Lock-screen and notification controls. They also help the browser keep the movie or song
-  // playing while the page is in the background.
+  // playing while the page is in the background. Skipped for a plain iframe (XVideos): it
+  // can't obey them, so they would only send commands to the room that nothing follows.
   const updateRef = useRef(update);
   updateRef.current = update;
   const hereRef = useRef(here);
   hereRef.current = here;
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !media) return;
+    if (!('mediaSession' in navigator) || !media || xvideos) return;
     const session = navigator.mediaSession;
     session.metadata = new MediaMetadata({
       title: media.title,
@@ -623,15 +662,12 @@ export default function Player({
           /* not supported in this browser */
         }
     };
-  }, [media?.id, media?.title, room.name, canControl]);
+  }, [media?.id, media?.title, room.name, canControl, xvideos]);
   useEffect(() => {
     if ('mediaSession' in navigator)
-      navigator.mediaSession.playbackState = media
-        ? playback.playing
-          ? 'playing'
-          : 'paused'
-        : 'none';
-  }, [playback.playing, media]);
+      navigator.mediaSession.playbackState =
+        media && !xvideos ? (playback.playing ? 'playing' : 'paused') : 'none';
+  }, [playback.playing, media, xvideos]);
   async function update(patch: Partial<Playback>) {
     if (!canControl || !room.currentId) return;
     try {
@@ -769,20 +805,23 @@ export default function Player({
       >
         <div className="youtube-host" ref={youtubeRef} hidden={!embedded} />
         {/* Keeps taps off YouTube's own player, so it behaves like the <video> below. While
-            playback is blocked it steps aside: some phones only start after a tap on YouTube. */}
-        {embedded && !blocked && <div className="youtube-shield" onClick={screenClick} />}
+            playback is blocked it steps aside: some phones only start after a tap on YouTube.
+            Never over a plain iframe (XVideos), whose own controls must stay clickable. */}
+        {embedded && !blocked && !xvideos && (
+          <div className="youtube-shield" onClick={screenClick} />
+        )}
         <video
           ref={videoRef}
           hidden={embedded}
           preload="auto"
           playsInline
-            style={{
-              objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-              width: '100%',
-              height: '100%',
-              maxWidth: '100%',
-              maxHeight: '100%',
-            }}
+          style={{
+            objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+            width: '100%',
+            height: '100%',
+            maxWidth: '100%',
+            maxHeight: '100%',
+          }}
           onLoadedMetadata={(e) => {
             setDuration(e.currentTarget.duration);
             apply();
@@ -799,7 +838,7 @@ export default function Player({
             if (isHost && canControl) void next();
           }}
           onError={() => {
-            if (!media || !videoRef.current?.getAttribute('src')) return;
+            if (embedded || !media || !videoRef.current?.getAttribute('src')) return;
             // A stream from a friend's device can be cut short (their connection, the browser
             // tidying up): start it again before giving up.
             if (streamSrc && streamRetries.current < 2) {
@@ -818,22 +857,23 @@ export default function Player({
         />
         {!media && (
           <div className="player-empty">
-          <h2>So, what are we watching tonight?</h2>
+            <h2>So, what are we watching tonight?</h2>
 
-          <p>
-            Find something crazy to watch, bring your favourite people along, grab a sandwich, and let the night unfold.
-          </p>
+            <p>
+              Find something crazy to watch, bring your favourite people along, grab a sandwich,
+              and let the night unfold.
+            </p>
 
-          {canAdd && (
-            <button className="button primary" onClick={onAdd}>
-              Dive IN →
-            </button>
-          )}
+            {canAdd && (
+              <button className="button primary" onClick={onAdd}>
+                Dive IN →
+              </button>
+            )}
 
-          <span className="empty-formats">
-            MOVIES <i /> VIDEOS <i /> SONGS <i /> LIVESTREAMS
-          </span>
-        </div>
+            <span className="empty-formats">
+              MOVIES <i /> VIDEOS <i /> SONGS <i /> LIVESTREAMS
+            </span>
+          </div>
         )}
         {audio && (
           <div className="audio-art">
@@ -846,7 +886,7 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !playback.playing && !error && !loading && !needsFile && (
+        {!!media && !playback.playing && !error && !loading && !needsFile && !xvideos && (
           <button
             className="center-play"
             onClick={toggle}
@@ -919,146 +959,167 @@ export default function Player({
           </button>
         )}
 
-        <div className="player-controls">
-        <div className="control-row">
-          <button
-            className="icon-button"
-            aria-label={playback.playing ? 'Pause for everyone' : 'Play for everyone'}
-            onClick={toggle}
-            disabled={!media || (!canControl && !blocked)}
-          >
-            {playback.playing ? (
-              <Pause size={19} fill="currentColor" />
-            ) : (
-              <Play size={19} fill="currentColor" />
-            )}
-          </button>
-          <button
-            className="icon-button jump-control"
-            aria-label="Back 5 seconds"
-            onClick={() => skip(-5)}
-            disabled={!media || !canControl || !Number.isFinite(duration)}
-          >
-            <RotateCcw size={17} />
-            <span>5</span>
-          </button>
-          <button
-            className="icon-button jump-control"
-            aria-label="Forward 5 seconds"
-            onClick={() => skip(5)}
-            disabled={!media || !canControl || !Number.isFinite(duration)}
-          >
-            <RotateCw size={17} />
-            <span>5</span>
-          </button>
-          <button
-            className="icon-button skip-control"
-            aria-label="Next in queue"
-            onClick={next}
-            disabled={
-              !canControl ||
-              room.playlist.findIndex((m) => m.id === room.currentId) >= room.playlist.length - 1
-            }
-          >
-            <SkipForward size={17} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={muted ? 'Unmute media' : 'Mute media'}
-            onClick={() => setMuted(!muted)}
-          >
-            {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
-          <input
-            className="volume-slider"
-            aria-label="Media volume"
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={muted ? 0 : volume}
-            onChange={(e) => {
-              setVolume(Number(e.target.value));
-              setMuted(false);
-            }}
-            style={{ '--progress': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
-          />
-          <span className="player-time">
-            {time(currentTime)}
-            <span> / {duration === Infinity ? 'LIVE' : time(duration)}</span>
-          </span>
-          <input
-            className="seek-bar"
-            aria-label="Seek for everyone"
-            type="range"
-            min="0"
-            max={Number.isFinite(duration) && duration > 0 ? duration : 1}
-            step="0.1"
-            value={Math.min(currentTime, Number.isFinite(duration) && duration > 0 ? duration : 1)}
-            disabled={!media || !canControl || !Number.isFinite(duration)}
-            onChange={(e) => seek(Number(e.target.value))}
-            style={
-              {
-                '--progress': `${duration > 0 && Number.isFinite(duration) ? (currentTime / duration) * 100 : 0}%`,
-              } as React.CSSProperties
-            }
-          />
-          <select
-            className="speed-select"
-            aria-label="Playback speed for everyone"
-            value={playback.rate}
-            onChange={(e) => update({ rate: Number(e.target.value) })}
-            disabled={!canControl || !media}
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
-              <option key={rate} value={rate}>
-                {rate}×
-              </option>
-            ))}
-          </select>
-          {qualities.length > 0 && (
-            <select
-              className="speed-select quality-select"
-              aria-label="Video quality on this device"
-              value={qualities.includes(quality) ? quality : 'auto'}
-              onChange={(e) => {
-                setQuality(e.target.value);
-                engineRef.current?.setQuality?.(e.target.value);
-              }}
-            >
-              <option value="auto">Auto</option>
-              {qualities.map((level) => (
-                <option key={level} value={level}>
-                  {QUALITY_LABELS[level] || level}
-                </option>
-              ))}
-            </select>
-          )}
-            {(!embedded || !!videoId) && (
-              <select
-                className="speed-select display-select"
-                aria-label="Video display mode on this device"
-                value={displayMode}
-                onChange={(e) => {
-                  const mode = e.target.value as DisplayMode;
-                  setDisplayMode(mode);
-                  engineRef.current?.setDisplayMode?.(mode);
-                }}
+        {xvideos ? (
+          <>
+            <div className="player-controls plain-controls">
+              <div className="control-row">
+                <span style={{ flex: 1 }} />
+                <button
+                  className="icon-button"
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  onClick={fullscreen}
+                >
+                  {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="player-controls">
+            <div className="control-row">
+              <button
+                className="icon-button"
+                aria-label={playback.playing ? 'Pause for everyone' : 'Play for everyone'}
+                onClick={toggle}
+                disabled={!media || (!canControl && !blocked)}
               >
-                <option value="fill">Fill</option>
-                <option value="fit">Fit</option>
-                <option value="original">Original</option>
+                {playback.playing ? (
+                  <Pause size={19} fill="currentColor" />
+                ) : (
+                  <Play size={19} fill="currentColor" />
+                )}
+              </button>
+              <button
+                className="icon-button jump-control"
+                aria-label="Back 5 seconds"
+                onClick={() => skip(-5)}
+                disabled={!media || !canControl || !Number.isFinite(duration)}
+              >
+                <RotateCcw size={17} />
+                <span>5</span>
+              </button>
+              <button
+                className="icon-button jump-control"
+                aria-label="Forward 5 seconds"
+                onClick={() => skip(5)}
+                disabled={!media || !canControl || !Number.isFinite(duration)}
+              >
+                <RotateCw size={17} />
+                <span>5</span>
+              </button>
+              <button
+                className="icon-button skip-control"
+                aria-label="Next in queue"
+                onClick={next}
+                disabled={
+                  !canControl ||
+                  room.playlist.findIndex((m) => m.id === room.currentId) >=
+                    room.playlist.length - 1
+                }
+              >
+                <SkipForward size={17} />
+              </button>
+              <button
+                className="icon-button"
+                aria-label={muted ? 'Unmute media' : 'Mute media'}
+                onClick={() => setMuted(!muted)}
+              >
+                {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+              </button>
+              <input
+                className="volume-slider"
+                aria-label="Media volume"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={muted ? 0 : volume}
+                onChange={(e) => {
+                  setVolume(Number(e.target.value));
+                  setMuted(false);
+                }}
+                style={{ '--progress': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
+              />
+              <span className="player-time">
+                {time(currentTime)}
+                <span> / {duration === Infinity ? 'LIVE' : time(duration)}</span>
+              </span>
+              <input
+                className="seek-bar"
+                aria-label="Seek for everyone"
+                type="range"
+                min="0"
+                max={Number.isFinite(duration) && duration > 0 ? duration : 1}
+                step="0.1"
+                value={Math.min(
+                  currentTime,
+                  Number.isFinite(duration) && duration > 0 ? duration : 1,
+                )}
+                disabled={!media || !canControl || !Number.isFinite(duration)}
+                onChange={(e) => seek(Number(e.target.value))}
+                style={
+                  {
+                    '--progress': `${duration > 0 && Number.isFinite(duration) ? (currentTime / duration) * 100 : 0}%`,
+                  } as React.CSSProperties
+                }
+              />
+              <select
+                className="speed-select"
+                aria-label="Playback speed for everyone"
+                value={playback.rate}
+                onChange={(e) => update({ rate: Number(e.target.value) })}
+                disabled={!canControl || !media}
+              >
+                {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                  <option key={rate} value={rate}>
+                    {rate}×
+                  </option>
+                ))}
               </select>
-            )}
-          <button
-            className="icon-button"
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            onClick={fullscreen}
-          >
-            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-          </button>
-        </div>
-        </div>
+              {qualities.length > 0 && (
+                <select
+                  className="speed-select quality-select"
+                  aria-label="Video quality on this device"
+                  value={qualities.includes(quality) ? quality : 'auto'}
+                  onChange={(e) => {
+                    setQuality(e.target.value);
+                    engineRef.current?.setQuality?.(e.target.value);
+                  }}
+                >
+                  <option value="auto">Auto</option>
+                  {qualities.map((level) => (
+                    <option key={level} value={level}>
+                      {QUALITY_LABELS[level] || level}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {(!embedded || !!videoId) && (
+                <select
+                  className="speed-select display-select"
+                  aria-label="Video display mode on this device"
+                  value={displayMode}
+                  onChange={(e) => {
+                    const mode = e.target.value as DisplayMode;
+                    setDisplayMode(mode);
+                    engineRef.current?.setDisplayMode?.(mode);
+                  }}
+                >
+                  <option value="fill">Fill</option>
+                  <option value="fit">Fit</option>
+                  <option value="original">Original</option>
+                </select>
+              )}
+              <button
+                className="icon-button"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                onClick={fullscreen}
+              >
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

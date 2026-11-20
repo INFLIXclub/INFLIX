@@ -39,7 +39,7 @@ import PersonTile from './PersonTile';
 import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
-import { embedFor } from './embeds';
+import { embedFor, isSyncedEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
 import { chooseLocal, localUrl } from './localFiles';
 import InstallPill from './InstallPill';
@@ -102,12 +102,16 @@ export default function WatchRoom({
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const [adultOk, setAdultOk] = useState(false);
   const [showReactions, setShowReactions] = useState(false);
   const [speakers, setSpeakers] = useState(true);
   const [reactions, setReactions] = useState<{ id: string; emoji: string; name: string }[]>([]);
   const isYouTubeLink = !!youtubeId(mediaUrl.trim());
-  // Plays in a site's own embedded player (YouTube, Vimeo, Facebook, Twitch).
-  const isEmbedLink = isYouTubeLink || !!embedFor(mediaUrl.trim());
+  // Plays in a site's own embedded player (YouTube, Vimeo, Facebook, Twitch, XVideos).
+  const linkEmbed = embedFor(mediaUrl.trim());
+  const isEmbedLink = isYouTubeLink || !!linkEmbed;
+  // Shown in the room, but its player can't be controlled from outside, so it isn't synced.
+  const unsyncedEmbed = !!linkEmbed && !isSyncedEmbed(linkEmbed);
   useEffect(() => {
     const url = mediaUrl.trim();
     if (!youtubeId(url)) return;
@@ -327,6 +331,7 @@ export default function WatchRoom({
       await request('media:add', data);
       setMediaUrl('');
       setMediaTitle('');
+      setAdultOk(false);
       closeModal();
       setPanel('queue');
       notify('Added to your shared queue.');
@@ -348,6 +353,7 @@ export default function WatchRoom({
     setMediaFile(null);
     setMediaTab('link');
     setFormError('');
+    setAdultOk(false);
     setModal('media');
   };
   return (
@@ -611,6 +617,15 @@ export default function WatchRoom({
                     const thumb = youtubeId(media.url)
                       ? `https://i.ytimg.com/vi/${youtubeId(media.url)}/mqdefault.jpg`
                       : null;
+                    // Embeds whose player can't be controlled from outside aren't synced.
+                    const itemEmbed = embedFor(media.url);
+                    const unsynced = !!itemEmbed && !isSyncedEmbed(itemEmbed);
+                    const label =
+                      media.id === room.currentId
+                        ? 'Now playing'
+                        : media.kind === 'audio'
+                          ? 'Music'
+                          : 'Video';
                     return (
                       <div
                         className={`queue-item ${media.id === room.currentId ? 'current' : ''}`}
@@ -641,13 +656,7 @@ export default function WatchRoom({
                           </span>
                           <span className="queue-info">
                             <strong>{media.title}</strong>
-                            <small>
-                              {media.id === room.currentId
-                                ? 'Now playing'
-                                : media.kind === 'audio'
-                                  ? 'Music'
-                                  : 'Video'}
-                            </small>
+                            <small>{unsynced ? `${label} · Not synced` : label}</small>
                           </span>
                         </button>
                         {canControl && (
@@ -871,7 +880,11 @@ export default function WatchRoom({
           onClose={closeModal}
           className="media-modal"
         >
-          <div className={`entry-tabs ${mediaTab === 'local' ? 'is-local' : 'is-link'}`} role="tablist" aria-label="Media source">
+          <div
+            className={`entry-tabs ${mediaTab === 'local' ? 'is-local' : 'is-link'}`}
+            role="tablist"
+            aria-label="Media source"
+          >
             <button
               className={mediaTab === 'link' ? 'active' : ''}
               role="tab"
@@ -896,146 +909,169 @@ export default function WatchRoom({
             </button>
           </div>
 
-{mediaTab === 'link' ? (
-  <form
-    className={`media-form media-link-form${isEmbedLink ? ' is-embed' : ''}`}
-    onSubmit={(e) => {
-      e.preventDefault();
-      void addMedia({
-        title: mediaTitle.trim(),
-        url: mediaUrl.trim(),
-        kind: isEmbedLink ? 'video' : mediaKind,
-      });
-    }}
-  >
-    <label>
-      Media link
-      <input
-        type="url"
-        value={mediaUrl}
-        onChange={(e) => setMediaUrl(e.target.value)}
-        placeholder="https://example.com/a-great-movie.mp4"
-        maxLength={2048}
-        required
-      />
-      <small>
-        YouTube, Facebook, Twitch, Vimeo links, or direct video and audio links. The source must allow playback in your browser.
-      </small>
-    </label>
+          {mediaTab === 'link' ? (
+            <form
+              className={`media-form media-link-form${isEmbedLink ? ' is-embed' : ''}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addMedia({
+                  title: mediaTitle.trim(),
+                  url: mediaUrl.trim(),
+                  kind: isEmbedLink ? 'video' : mediaKind,
+                });
+              }}
+            >
+              <label>
+                Media link
+                <input
+                  type="url"
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                  placeholder="https://example.com/a-great-movie.mp4"
+                  maxLength={2048}
+                  required
+                />
+                <small>
+                  YouTube, Facebook, Twitch, Vimeo links, or direct video and audio links. The
+                  source must allow playback in your browser.
+                </small>
+              </label>
 
-    <label className="media-title-field">
-      Give it a title
-      <input
-        value={mediaTitle}
-        onChange={(e) => setMediaTitle(e.target.value)}
-        placeholder="Something everyone should see"
-        required
-        maxLength={100}
-      />
-    </label>
+              <label className="media-title-field">
+                Give it a title
+                <input
+                  value={mediaTitle}
+                  onChange={(e) => setMediaTitle(e.target.value)}
+                  placeholder="Something everyone should see"
+                  required
+                  maxLength={100}
+                />
+              </label>
 
-    <p className="source-note">
-      {isYouTubeLink
-        ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
-        : isEmbedLink
-          ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
-          : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
-    </p>
+              <p className="source-note">
+                {isYouTubeLink
+                  ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
+                  : unsyncedEmbed
+                    ? 'This site can’t be kept in sync. Everyone sees it in the room, but each person presses play on their own.'
+                    : isEmbedLink
+                      ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
+                      : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
+              </p>
 
-    {formError && (
-      <p className="form-error" role="alert">
-        {formError}
-      </p>
-    )}
+              {unsyncedEmbed && (
+                <label className="adult-confirm">
+                  <input
+                    type="checkbox"
+                    checked={adultOk}
+                    onChange={(e) => setAdultOk(e.target.checked)}
+                  />
+                  This is adult content. Everyone in this room is 18 or older.
+                </label>
+              )}
 
-    <button
-      className={`button primary wide${mediaUrl.trim() && (() => {
-        try {
-          const url = new URL(mediaUrl.trim());
-          return url.protocol === 'https:' || url.protocol === 'http:';
-        } catch {
-          return false;
-        }
-      })() ? ' is-ready' : ''}`}
-      disabled={busy || !mediaUrl.trim() || !/^https?:\/\/.+/i.test(mediaUrl.trim())}
-    >
-      {busy ? (
-        <LoaderCircle className="spin" size={18} />
-      ) : (
-        <>
-          <Plus size={17} />
-          Add to our queue
-        </>
-      )}
-    </button>
-  </form>
-) : (
-  <form
-    className="media-form media-local-form"
-    onSubmit={(e) => {
-      e.preventDefault();
-      void playLocal();
-    }}
-  >
-    <label>
-      Video or song
-      <input
-        type="file"
-        accept="video/*,audio/*"
-        disabled={busy}
-        required
-        onChange={(e) => {
-          const file = e.target.files?.[0] || null;
-          const problem = file && !fileKind(file) ? 'Choose a video or audio file.' : '';
-          setFormError(problem);
-          setMediaFile(problem ? null : file);
-          if (problem) e.target.value = '';
-          else if (file) setMediaTitle(fileTitle(file));
-        }}
-      />
-      <small>
-        Any size. MP4, WebM, MP3, M4A, and other formats your browser can play.
-      </small>
-    </label>
+              {formError && (
+                <p className="form-error" role="alert">
+                  {formError}
+                </p>
+              )}
 
-    <label className="media-title-field">
-      Give it a title
-      <input
-        value={mediaTitle}
-        onChange={(e) => setMediaTitle(e.target.value)}
-        placeholder="Something everyone should see"
-        required
-        maxLength={100}
-      />
-    </label>
+              <button
+                className={`button primary wide${
+                  mediaUrl.trim() &&
+                  (() => {
+                    try {
+                      const url = new URL(mediaUrl.trim());
+                      return url.protocol === 'https:' || url.protocol === 'http:';
+                    } catch {
+                      return false;
+                    }
+                  })()
+                    ? ' is-ready'
+                    : ''
+                }`}
+                disabled={
+                  busy ||
+                  !mediaUrl.trim() ||
+                  !/^https?:\/\/.+/i.test(mediaUrl.trim()) ||
+                  (unsyncedEmbed && !adultOk)
+                }
+              >
+                {busy ? (
+                  <LoaderCircle className="spin" size={18} />
+                ) : (
+                  <>
+                    <Plus size={17} />
+                    Add to our queue
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            <form
+              className="media-form media-local-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void playLocal();
+              }}
+            >
+              <label>
+                Video or song
+                <input
+                  type="file"
+                  accept="video/*,audio/*"
+                  disabled={busy}
+                  required
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    const problem = file && !fileKind(file) ? 'Choose a video or audio file.' : '';
+                    setFormError(problem);
+                    setMediaFile(problem ? null : file);
+                    if (problem) e.target.value = '';
+                    else if (file) setMediaTitle(fileTitle(file));
+                  }}
+                />
+                <small>
+                  Any size. MP4, WebM, MP3, M4A, and other formats your browser can play.
+                </small>
+              </label>
 
-    <p className="source-note">
-      No waiting for an upload: it starts right away and streams from your device to
-      everyone in the room as you watch, in sync.
-    </p>
+              <label className="media-title-field">
+                Give it a title
+                <input
+                  value={mediaTitle}
+                  onChange={(e) => setMediaTitle(e.target.value)}
+                  placeholder="Something everyone should see"
+                  required
+                  maxLength={100}
+                />
+              </label>
 
-    {formError && (
-      <p className="form-error" role="alert">
-        {formError}
-      </p>
-    )}
+              <p className="source-note">
+                No waiting for an upload: it starts right away and streams from your device to
+                everyone in the room as you watch, in sync.
+              </p>
 
-    <button
-      className={`button primary wide${mediaFile && fileKind(mediaFile) ? ' is-ready' : ''}`}
-      disabled={busy || !mediaFile || !fileKind(mediaFile)}
-    >
-      {busy ? (
-        <LoaderCircle className="spin" size={18} />
-      ) : (
-        <>
-          <Plus size={17} />
-          Add to our queue
-        </>
-      )}
-    </button>
-  </form>
-)}
+              {formError && (
+                <p className="form-error" role="alert">
+                  {formError}
+                </p>
+              )}
 
+              <button
+                className={`button primary wide${mediaFile && fileKind(mediaFile) ? ' is-ready' : ''}`}
+                disabled={busy || !mediaFile || !fileKind(mediaFile)}
+              >
+                {busy ? (
+                  <LoaderCircle className="spin" size={18} />
+                ) : (
+                  <>
+                    <Plus size={17} />
+                    Add to our queue
+                  </>
+                )}
+              </button>
+            </form>
+          )}
         </Modal>
       )}
       {modal === 'settings' && isHost && (

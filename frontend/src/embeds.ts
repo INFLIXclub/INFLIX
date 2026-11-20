@@ -3,7 +3,19 @@
 // such as X and Instagram, can't be kept in sync, so they aren't offered.)
 import { YT_STATE, type YouTubeEngine } from './youtube';
 
-export type Embed = { site: 'vimeo' | 'facebook' | 'twitch'; url: string };
+export type Embed = {
+  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos';
+  url: string;
+};
+
+export type SyncedEmbed = {
+  site: 'vimeo' | 'facebook' | 'twitch';
+  url: string;
+};
+
+export function isSyncedEmbed(embed: Embed): embed is SyncedEmbed {
+  return embed.site !== 'xvideos';
+}
 type Status = 'idle' | 'playing' | 'buffering' | 'paused' | 'ended';
 // What each site's player has to do; the rest is the same for all of them.
 type Site = {
@@ -25,18 +37,39 @@ type Setup = (
 
 export function embedFor(link: string): Embed | null {
   let url: URL;
+
   try {
     url = new URL(link);
   } catch {
     return null;
   }
+
   const host = url.hostname.toLowerCase().replace(/^(www|m|web|player)\./, '');
-  if (host === 'vimeo.com' && /\/\d{6,}/.test(url.pathname)) return { site: 'vimeo', url: link };
-  if (host === 'fb.watch' && url.pathname.length > 1) return { site: 'facebook', url: link };
-  if (host === 'facebook.com' && /\/(videos?|watch|reel|share\/[vr])\b/.test(url.pathname))
+
+  // XVideos native iframe embed
+  if (
+    host === 'xvideos.com' &&
+    /^\/embedframe\/[a-z0-9]+\/?$/i.test(url.pathname)
+  ) {
+    return { site: 'xvideos', url: link };
+  }
+
+  if (host === 'vimeo.com' && /^\/\d{6,}/.test(url.pathname))
+    return { site: 'vimeo', url: link };
+
+  if (host === 'fb.watch' && url.pathname.length > 1)
     return { site: 'facebook', url: link };
+
+  if (
+    host === 'facebook.com' &&
+    /^\/(videos?|watch|reel|share\/[vr])\b/.test(url.pathname)
+  ) {
+    return { site: 'facebook', url: link };
+  }
+
   if (host === 'twitch.tv' && /^\/(videos\/\d+|\w+)\/?$/.test(url.pathname))
     return { site: 'twitch', url: link };
+
   return null;
 }
 
@@ -188,20 +221,52 @@ const twitch: Setup = async (mount, url, emit) => {
 };
 
 
+async function resolveFacebookUrl(url: string): Promise<string> {
+  const response = await fetch('/api/facebook/resolve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok || typeof data?.url !== 'string') {
+    throw new Error(data?.error || 'Could not resolve this Facebook Reel.');
+  }
+
+  return data.url;
+}
+
+let facebookInitialized = false;
 let facebookCount = 0;
 const facebook: Setup = async (mount, url, emit, fail) => {
   await loadScript('https://connect.facebook.net/en_US/sdk.js');
+
   const FB = (window as any).FB;
-  FB.init({ xfbml: false, version: 'v19.0' });
+
+  if (!facebookInitialized) {
+    FB.init({ xfbml: false, version: 'v27.0' });
+    facebookInitialized = true;
+  }
+
+  const isShareLink = /^\/share\/r\/[^/]+\/?$/i.test(url.pathname);
+
+  const resolvedUrl = isShareLink
+    ? await resolveFacebookUrl(url.href)
+    : url.href;
+
   const id = `fb-video-${++facebookCount}`;
   const holder = document.createElement('div');
   holder.id = id;
   holder.className = 'fb-video';
-  holder.dataset.href = url.href;
+  holder.dataset.href = resolvedUrl;
   holder.dataset.width = 'auto';
   holder.dataset.controls = 'false';
-  holder.dataset.allowfullscreen = 'false';
+  holder.dataset.allowfullscreen = 'true';
   mount.append(holder);
+
+  // Keep the rest of your existing Facebook player initialization here.
   const player = await new Promise<any>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('The player could not load.')), 20_000);
     FB.Event.subscribe('xfbml.ready', (message: { type: string; id: string; instance: any }) => {
@@ -235,7 +300,14 @@ const facebook: Setup = async (mount, url, emit, fail) => {
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const sites: Record<Embed['site'], Setup> = { vimeo, facebook, twitch };
+
+type SyncedSite = 'vimeo' | 'facebook' | 'twitch';
+
+const sites: Record<SyncedSite, Setup> = {
+  vimeo,
+  facebook,
+  twitch,
+};
 const STATES: Record<Status, number> = {
   idle: YT_STATE.CUED,
   playing: YT_STATE.PLAYING,
@@ -246,7 +318,7 @@ const STATES: Record<Status, number> = {
 
 export async function createEmbedEngine(
   host: HTMLElement,
-  embed: Embed,
+  embed: SyncedEmbed,
   on: {
     ready: (engine: YouTubeEngine) => void;
     // A YT_STATE value; `automatic` when the change is our own doing rather than the viewer's.

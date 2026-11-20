@@ -7,6 +7,92 @@ import { attachRooms } from './rooms.js';
 import { iceServers } from './ice.js';
 import { sameSecret, uploadHandler } from './uploads.js';
 
+const FACEBOOK_HOSTS = new Set([
+  'facebook.com',
+  'www.facebook.com',
+  'm.facebook.com',
+  'web.facebook.com',
+  'fb.watch',
+  'www.fb.watch',
+]);
+
+function validateFacebookUrl(value) {
+  let url;
+
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    !FACEBOOK_HOSTS.has(url.hostname.toLowerCase()) ||
+    url.port ||
+    url.username ||
+    url.password
+  ) {
+    return null;
+  }
+
+  return url;
+}
+
+function isFacebookVideoUrl(url) {
+  return (
+    /^\/reel\/[^/]+\/?$/i.test(url.pathname) ||
+    /^\/videos\/[^/]+\/?$/i.test(url.pathname) ||
+    /^\/watch\/?$/i.test(url.pathname) ||
+    /^\/video\.php$/i.test(url.pathname)
+  );
+}
+
+async function resolveFacebookShortlink(value) {
+  let current = validateFacebookUrl(value);
+
+  if (!current || !/^\/share\/r\/[^/]+\/?$/i.test(current.pathname)) {
+    throw new Error('Invalid Facebook Reel share link.');
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const response = await fetch(current, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Accept: 'text/html',
+        'User-Agent': 'Mozilla/5.0 (compatible; INFLIX/1.0)',
+      },
+    });
+
+    const location = response.headers.get('location');
+
+    // We only need redirect headers, never the Facebook page contents.
+    await response.body?.cancel().catch(() => {});
+
+    if ([301, 302, 303, 307, 308].includes(response.status) && location) {
+      const next = validateFacebookUrl(new URL(location, current).href);
+
+      if (!next) {
+        throw new Error('Facebook redirected to an unsupported address.');
+      }
+
+      current = next;
+      if (isFacebookVideoUrl(current)) return current.href;
+      continue;
+    }
+
+    if (response.status >= 200 && response.status < 300) {
+      if (isFacebookVideoUrl(current)) return current.href;
+      throw new Error('Facebook did not provide a public Reel permalink.');
+    }
+
+    throw new Error('Facebook could not resolve this Reel link.');
+  }
+
+  throw new Error('Facebook Reel link has too many redirects.');
+}
+
 const app = express();
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -41,6 +127,21 @@ app.get('/api/ice', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ iceServers: await iceServers() });
 });
+
+app.post('/api/facebook/resolve', express.json({ limit: '2kb' }), async (req, res) => {
+  try {
+    const url = await resolveFacebookShortlink(req.body?.url);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ url });
+  } catch (error) {
+    res.status(422).json({
+      error: error instanceof Error
+        ? error.message
+        : 'Could not resolve this Facebook Reel.',
+    });
+  }
+});
+
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');
 app.use(express.static(dist));
 app.get('/{*path}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
