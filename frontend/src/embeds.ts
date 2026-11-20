@@ -46,13 +46,27 @@ export function embedFor(link: string): Embed | null {
 
   const host = url.hostname.toLowerCase().replace(/^(www|m|web|player)\./, '');
 
-  // XVideos native iframe embed
-  if (
-    host === 'xvideos.com' &&
-    /^\/embedframe\/[a-z0-9]+\/?$/i.test(url.pathname)
-  ) {
-    return { site: 'xvideos', url: link };
+
+  // XVideos video pages and native iframe embeds
+  if (host === 'xvideos.com') {
+    const videoMatch = url.pathname.match(
+      /^\/video\.([a-z0-9]+)(?:\/|$)/i
+    );
+
+    const embedMatch = url.pathname.match(
+      /^\/embedframe\/([a-z0-9]+)\/?$/i
+    );
+
+    const videoId = videoMatch?.[1] ?? embedMatch?.[1];
+
+    if (videoId) {
+      return {
+        site: 'xvideos',
+        url: `https://www.xvideos.com/embedframe/${videoId}`,
+      };
+    }
   }
+
 
   if (host === 'vimeo.com' && /^\/\d{6,}/.test(url.pathname))
     return { site: 'vimeo', url: link };
