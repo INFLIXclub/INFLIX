@@ -2745,8 +2745,25 @@
       calc(100dvh - var(--head-h) - 4 * var(--gap) - var(--dock-h) - var(--stage-h))
     );
   }
-  .watch-app.with-panel .watch-stage {
+  /* Smooth player movement in both directions */
+  .watch-app .watch-stage {
     align-items: flex-start;
+  }
+
+  .watch-app .player-shell:not(.is-fullscreen):not(.is-pinned) {
+    transform: translateY(
+      calc(
+        (
+          100dvh - var(--head-h) - var(--dock-h)
+          - 3 * var(--gap) - var(--stage-h)
+        ) / 2
+      )
+    );
+    transition: transform var(--rm-dur) var(--rm-ease);
+  }
+
+  .watch-app.with-panel .player-shell:not(.is-fullscreen):not(.is-pinned) {
+    transform: translateY(0);
   }
 
   /* Header: stretches across the screen, one gap from each edge. That is closer to
