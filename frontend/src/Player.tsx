@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  ArrowRight,
   Film,
   LoaderCircle,
   Maximize2,
@@ -871,13 +872,15 @@ export default function Player({
             <h2>So, what are we watching tonight?</h2>
 
             <p>
-              Find something crazy to watch, bring your favourite people along, grab a sandwich,
-              and let the night unfold.
+              Find something crazy to watch, bring your
+              <br />
+              people and let the night unfold.
             </p>
 
             {canAdd && (
               <button className="button primary" onClick={onAdd}>
-                Dive IN →
+                Dive IN
+                <ArrowRight size={16} strokeWidth={2} />
               </button>
             )}
 
@@ -1065,6 +1068,8 @@ export default function Player({
                 }}
                 style={{ '--progress': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
               />
+              {/* Time and timeline travel together: on phones they become the top row. */}
+              <div className="seek-group">
               <span className="player-time">
                 {time(currentTime)}
                 <span> / {duration === Infinity ? 'LIVE' : time(duration)}</span>
@@ -1088,6 +1093,7 @@ export default function Player({
                   } as React.CSSProperties
                 }
               />
+              </div>
               <select
                 className="speed-select"
                 aria-label="Playback speed for everyone"

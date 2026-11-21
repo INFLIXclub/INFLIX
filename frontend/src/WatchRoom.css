@@ -2675,71 +2675,102 @@
 .drawer-handle {
   display: none;
 }
+/* Time and timeline are grouped for phones; everywhere else the group is invisible to layout. */
+.seek-group {
+  display: contents;
+}
+
+/* Empty player (tablets and phones): exactly three lines of text. One bold serif
+   heading line that dominates, then a two-line paragraph (the break is fixed in the
+   markup), then a roomy pill button. Every size, gap and line length is a share of the
+   frame's own width (cqw), measured from the design, so the proportions hold at any
+   size. The plain values come first, for browsers that don't know cqw. The controls
+   have nothing to control yet, so they step aside instead of overlapping it. */
+@media (max-width: 1023.98px) {
+  .player-shell.is-empty .player-controls {
+    display: none;
+  }
+  .player-empty {
+    padding: 20px;
+    padding: clamp(16px, 4cqw, 40px);
+  }
+  .player-empty > h2 {
+    max-width: none;
+    font-size: 16px;
+    font-size: clamp(16px, 4.2cqw, 40px);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    color: #f7f5f2;
+    white-space: nowrap;
+  }
+  .player-empty > p {
+    max-width: none;
+    margin: 7px auto 0;
+    margin-top: clamp(6px, 1.6cqw, 16px);
+    font-size: 12.5px;
+    font-size: clamp(12.5px, 3.5cqw, 19px);
+    line-height: 1.4;
+    color: var(--rm-text-2);
+    text-wrap: wrap;
+  }
+  .watch-app .player-empty > .button.primary {
+    min-height: 38px;
+    min-height: clamp(38px, 9.2cqw, 56px);
+    margin-top: 18px;
+    margin-top: clamp(16px, 4.7cqw, 36px);
+    padding: 0 24px;
+    padding-inline: clamp(24px, 7.9cqw, 56px);
+    gap: 0.5em;
+    font-size: 13px;
+    font-size: clamp(13px, 3.1cqw, 18px);
+    font-weight: 600;
+  }
+  .watch-app .player-empty > .button.primary svg {
+    width: 1.15em;
+    height: 1.15em;
+    margin: 0;
+  }
+}
 
 @media (max-width: 640px) {
   .watch-app {
     /* The player is a 16:9 frame the width of the screen. The panel takes
        everything between it and the dock, so there is no loose space above or
        below the player, and both edges line up with the header and the dock. */
+    --dock-h: 52px;
     --stage-h: calc((100vw - 2 * var(--gap)) * 0.5625);
     --panel-h: max(
       220px,
       calc(100dvh - var(--head-h) - 4 * var(--gap) - var(--dock-h) - var(--stage-h))
     );
   }
+  .watch-app.with-panel .watch-stage {
+    align-items: flex-start;
+  }
 
-/* Smooth player movement in both directions */
-.watch-app .watch-stage {
-  align-items: flex-start;
-}
-
-.watch-app .player-shell:not(.is-fullscreen):not(.is-pinned) {
-  transform: translateY(
-    calc(
-      (
-        100dvh - var(--head-h) - var(--dock-h)
-        - 3 * var(--gap) - var(--stage-h)
-      ) / 2
-    )
-  );
-  transition: transform var(--rm-dur) var(--rm-ease);
-}
-
-.watch-app.with-panel .player-shell:not(.is-fullscreen):not(.is-pinned) {
-  transform: translateY(0);
-}
-
-  /* Empty player: a small, centred message. The controls have nothing to
-     control yet, so they step aside instead of overlapping it. */
-  .player-shell.is-empty .player-controls {
-    display: none;
+  /* Header: stretches across the screen, one gap from each edge. That is closer to
+     the edges than the dock, which floats in from the sides. */
+  .watch-app .room-header {
+    width: calc(100vw - 2 * var(--gap));
+    max-width: none;
+    gap: 10px;
+    padding-inline: 18px 8px;
   }
-  .player-empty {
-    padding: 14px 22px;
+  .watch-app .room-header .room-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
   }
-  .player-empty > h2 {
-    max-width: 16em;
-    font-size: clamp(19px, 5.6vw, 23px);
-    line-height: 1.16;
-    letter-spacing: -0.03em;
-    text-wrap: balance;
+  .watch-app .room-header .room-heading > span {
+    font-size: 15px;
   }
-  .player-empty > p {
-    max-width: 290px;
-    margin: 8px auto 0;
-    font-size: 12.5px;
-    line-height: 1.5;
-  }
-  .watch-app .player-empty > .button.primary {
-    min-height: 38px;
-    margin-top: 14px;
-    padding: 0 22px;
-    gap: 7px;
-    font-size: 13px;
-  }
-  .watch-app .player-empty > .button.primary svg {
-    width: 15px;
-    height: 15px;
+  .watch-app .room-header .room-code {
+    height: 30px;
+    margin-right: 4px;
+    padding-inline: 13px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
   }
 
   /* Panel: a handle instead of the tab strip. The dock switches panels; the
@@ -2777,19 +2808,51 @@
     outline: none;
   }
 
-  /* Dock: icons only, with even breathing room all round. The selected icon is
-     red; the three device controls sit together in one chrome pill. */
+  /* Player controls: two tidy rows, so nothing is cut off. The timeline runs the
+     full width on top; the buttons sit below, playback on the left and speed,
+     display and fullscreen on the right. */
+  .player-controls {
+    min-height: 0;
+    padding: 30px 10px 8px;
+  }
+  .control-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .seek-group {
+    display: flex;
+    order: -1;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 0 6px;
+  }
+  .seek-group .player-time {
+    margin: 0;
+    font-size: 11px;
+  }
+  .seek-group .seek-bar {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .watch-app .control-row > .speed-select:not(.display-select):not(.quality-select) {
+    margin-left: auto;
+  }
+
+  /* Dock: a slim, icons-only capsule with even breathing room. The selected icon
+     is red; the three device controls sit together in one quiet gray pill. */
   .room-dock {
     gap: 4px;
-    padding: 6px 8px;
+    padding: 4px 6px;
   }
   .dock-group {
     gap: 2px;
   }
   .dock-button {
-    width: 46px;
-    min-width: 46px;
-    height: 44px;
+    width: 42px;
+    min-width: 42px;
+    height: 38px;
     padding: 0;
     gap: 0;
     justify-content: center;
@@ -2798,65 +2861,62 @@
     display: none;
   }
   .dock-button svg {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
   }
   .dock-badge {
-    top: 5px;
-    right: 8px;
+    top: 3px;
+    right: 7px;
   }
   .dock-device-pill {
-    height: 44px;
+    height: 38px;
     gap: 2px;
     margin-left: 6px;
-    padding: 4px 6px;
-    border: 0;
-    background: linear-gradient(180deg, #f1f2f4 0%, #cfd2d8 52%, #b3b7bf 100%);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 80%),
-      inset 0 -1px 0 rgb(0 0 0 / 16%),
-      0 6px 16px -8px rgb(0 0 0 / 70%);
+    padding: 3px 5px;
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: linear-gradient(180deg, #2b2e36 0%, #22252c 100%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
   }
   .dock-icon {
-    width: 36px;
-    height: 36px;
-    color: #14161b;
+    width: 30px;
+    height: 30px;
+    color: rgb(236 237 240 / 82%);
   }
   .dock-icon svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
   .dock-icon:hover:not(:disabled) {
-    background: rgb(0 0 0 / 8%);
-    color: #000;
+    background: rgb(255 255 255 / 10%);
+    color: #fff;
   }
   .dock-icon.on {
     border-color: transparent;
-    background: #14161b;
+    background: rgb(255 255 255 / 16%);
     color: #fff;
   }
   .dock-icon.muted {
-    color: rgb(20 22 27 / 45%);
+    color: rgb(236 237 240 / 40%);
   }
 }
 
 /* The narrowest phones: each control gives up a few pixels so all of it fits. */
 @media (max-width: 380px) {
   .room-dock {
-    padding: 5px 6px;
+    padding: 4px 5px;
   }
   .dock-button {
-    width: 40px;
-    min-width: 40px;
-    height: 40px;
+    width: 38px;
+    min-width: 38px;
+    height: 36px;
   }
   .dock-device-pill {
-    height: 40px;
+    height: 36px;
     margin-left: 4px;
   }
   .dock-icon {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
   }
 }
 
