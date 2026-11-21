@@ -55,6 +55,8 @@ const panels = [
 ] as const;
 
 type PanelId = (typeof panels)[number]['id'];
+// The order a swipe moves through: left goes to the next panel, right to the one before.
+const PANEL_ORDER: PanelId[] = panels.map((p) => p.id);
 
 // Longer than the panel's slide (see --rm-dur in styles.css), so its content stays put until
 // the panel has finished leaving.
@@ -371,6 +373,76 @@ export default function WatchRoom({
       card.style.opacity = '';
     }
   };
+  // Touch: swipe left or right on the open panel to move between Chat, Video, Queue and People.
+  // The panel follows the finger (resisting at either end) and switches on a pull of about 56px
+  // or a quick flick; otherwise it springs back. Vertical swipes still scroll as normal.
+  const swipe = useRef<{ x: number; y: number; at: number; dx: number; mode: 'pending' | 'h' | 'v' } | null>(
+    null,
+  );
+  const swiped = useRef(false);
+  const [slide, setSlide] = useState<'next' | 'prev' | ''>('');
+  const slideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const panelBody = () =>
+    Array.from(drawerCard.current?.children ?? []).find(
+      (el): el is HTMLElement => el.getAttribute('role') === 'tabpanel',
+    );
+  const swipeDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch' || !panel) return;
+    if ((event.target as HTMLElement).closest('.drawer-handle')) return;
+    swipe.current = { x: event.clientX, y: event.clientY, at: Date.now(), dx: 0, mode: 'pending' };
+  };
+  const swipeMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const s = swipe.current;
+    if (!s || !panel) return;
+    const dx = event.clientX - s.x;
+    const dy = event.clientY - s.y;
+    if (s.mode === 'pending') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.4) {
+        s.mode = 'v';
+        return;
+      }
+      s.mode = 'h';
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const body = panelBody();
+      if (body) body.style.transition = 'none';
+    }
+    if (s.mode !== 'h') return;
+    s.dx = dx;
+    const i = PANEL_ORDER.indexOf(panel);
+    const atEnd = (dx > 0 && i === 0) || (dx < 0 && i === PANEL_ORDER.length - 1);
+    const shown = dx * (atEnd ? 0.22 : 0.6);
+    const body = panelBody();
+    if (body) {
+      body.style.transform = `translateX(${shown}px)`;
+      body.style.opacity = String(1 - Math.min(0.5, Math.abs(shown) / 400));
+    }
+  };
+  const swipeUp = () => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s || s.mode !== 'h' || !panel) return;
+    // The tap that can follow a swipe must not press whatever was under the finger.
+    swiped.current = true;
+    setTimeout(() => (swiped.current = false), 150);
+    const i = PANEL_ORDER.indexOf(panel);
+    const target = s.dx < 0 ? i + 1 : i - 1;
+    const flick = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.45;
+    const go = Math.abs(s.dx) > 56 || (Math.abs(s.dx) > 24 && flick);
+    if (go && target >= 0 && target < PANEL_ORDER.length) {
+      setSlide(s.dx < 0 ? 'next' : 'prev');
+      clearTimeout(slideTimer.current);
+      slideTimer.current = setTimeout(() => setSlide(''), 400);
+      setPanel(PANEL_ORDER[target]);
+      return;
+    }
+    const body = panelBody();
+    if (body) {
+      body.style.transition = 'transform 0.28s var(--rm-ease), opacity 0.28s var(--rm-ease)';
+      body.style.transform = '';
+      body.style.opacity = '';
+    }
+  };
   async function action(event: string, data: unknown = {}) {
     try {
       await request(event, data);
@@ -576,7 +648,21 @@ export default function WatchRoom({
         aria-hidden={!panel}
         ref={drawerRef}
       >
-        <div className="drawer-card" ref={drawerCard}>
+        <div
+          className="drawer-card"
+          ref={drawerCard}
+          data-slide={slide || undefined}
+          onPointerDown={swipeDown}
+          onPointerMove={swipeMove}
+          onPointerUp={swipeUp}
+          onPointerCancel={swipeUp}
+          onClickCapture={(event) => {
+            if (!swiped.current) return;
+            swiped.current = false;
+            event.stopPropagation();
+            event.preventDefault();
+          }}
+        >
           {/* Phones: the handle replaces the tab strip. Tap it, or drag it down, to close. */}
           <button
             className="drawer-handle"

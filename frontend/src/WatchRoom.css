@@ -2920,6 +2920,39 @@
   }
 }
 
+/* 3. SWIPING BETWEEN PANELS ---------------------------------------------- */
+/* Vertical scrolling stays with the browser; horizontal movement is left to the swipe
+   handler. (The drag handle keeps its own touch-action so it can be pulled down.) */
+.drawer-card,
+.drawer-card :not(.drawer-handle) {
+  touch-action: pan-y;
+}
+
+/* The panel you swipe to slides in from the side the finger came from. */
+.drawer-card[data-slide='next'] > [role='tabpanel'] {
+  animation: panel-in-next 300ms var(--rm-ease) both;
+}
+.drawer-card[data-slide='prev'] > [role='tabpanel'] {
+  animation: panel-in-prev 300ms var(--rm-ease) both;
+}
+@keyframes panel-in-next {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes panel-in-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-card[data-slide] > [role='tabpanel'] {
+    animation: none;
+  }
+}
+
 /* Mobile device controls — restore the original muted grey look */
 @media (max-width: 640px) {
   .watch-app .dock-device-pill {
