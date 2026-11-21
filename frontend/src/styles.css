@@ -569,6 +569,59 @@ svg {
   white-space: nowrap;
   transition: margin 800ms var(--ease-soft);
 }
+
+
+/* Mobile: INFLIX wordmark → app icon transformation */
+@media (max-width: 700px) {
+  .l-capsule .brand {
+    gap: 0;
+  }
+
+  /* Initial state: show wordmark, hide app icon */
+  .l-capsule .brand-mark {
+    width: 0;
+    height: 27px;
+    flex: 0 0 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: scale(0.72);
+    transform-origin: center;
+    transition:
+      width 760ms var(--ease-soft),
+      flex-basis 760ms var(--ease-soft),
+      opacity 420ms ease,
+      transform 760ms var(--ease-soft);
+  }
+
+  .l-capsule .brand-wordmark {
+    display: inline-block;
+    max-width: 110px;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      max-width 760ms var(--ease-soft),
+      opacity 420ms ease,
+      transform 760ms var(--ease-soft);
+  }
+
+  /* Scrolled state: hide wordmark, reveal app icon */
+  .l-capsule.is-pill .brand-mark {
+    width: 27px;
+    flex-basis: 27px;
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .l-capsule.is-pill .brand-wordmark {
+    max-width: 0;
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+
 .l-capsule .button {
   flex-shrink: 0;
   min-height: 40px;
@@ -1780,9 +1833,6 @@ svg {
   }
   .l-capsule .brand {
     font-size: 13px;
-  }
-  .l-capsule .brand > span:last-child {
-    display: none;
   }
   .l-capsule.is-pill {
     padding-inline: 14px;
@@ -3917,4 +3967,89 @@ input[type='file']::file-selector-button {
   gap: 8px;
   align-items: center;
   font-size: 13px;
+}
+
+/* Replace the XVideos block you pasted at the end of styles.css with this one.
+   (Delete the old .player-controls[hidden] rule; nothing uses it any more.) */
+
+/* The plain iframe (XVideos) fills the player screen. */
+.youtube-host iframe.plain-embed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* For the plain iframe, only the fullscreen button takes clicks; the rest of the bar
+   lets clicks through to the video's own controls. Two classes, so a later
+   .player-controls rule in WatchRoom.css can't override it. */
+.player-controls.plain-controls {
+  pointer-events: none;
+}
+.player-controls.plain-controls .icon-button {
+  pointer-events: auto;
+}
+
+.unsynced-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* The 18+ confirmation in the media dialog. The dialog's own `label > input` rules stretch
+   every input into a wide pill, so the checkbox is drawn from scratch here. */
+.modal.media-modal label.adult-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 0 0 15px;
+  color: rgb(235 234 235 / 78%);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.modal.media-modal label.adult-confirm > input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 20px;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 6px;
+  background: #292b30;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.modal.media-modal label.adult-confirm > input[type='checkbox']:hover {
+  background: #303238;
+}
+.modal.media-modal label.adult-confirm > input[type='checkbox']:checked {
+  border-color: rgb(255 49 80 / 55%);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 16px no-repeat,
+    #e92343;
+}
+.modal.media-modal label.adult-confirm > input[type='checkbox']:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 60%);
+  outline-offset: 2px;
+  border-color: rgb(255 255 255 / 22%);
+  box-shadow: none;
 }

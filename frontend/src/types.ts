@@ -13,6 +13,8 @@ export type Media = {
   kind: 'video' | 'audio';
   // Who added it. A file played without uploading streams from their device.
   by?: string;
+  // Set by the server for adult sites: each viewer has to choose to show it.
+  adult?: boolean;
 };
 export type Message = {
   id: string;
@@ -60,6 +62,6 @@ export type Engine = {
   // Picture qualities this viewer can pick from besides 'auto' (YouTube only), best first.
   qualities?(): string[];
   setQuality?(level: string): void;
-    // Display mode is local to this viewer, never part of shared playback.
+  // Display mode is local to this viewer, never part of shared playback.
   setDisplayMode?(mode: DisplayMode): void;
 };

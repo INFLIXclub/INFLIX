@@ -1,5 +1,6 @@
 import "./WatchRoom.css";
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Copy,
@@ -59,6 +60,15 @@ type PanelId = (typeof panels)[number]['id'];
 // the panel has finished leaving.
 const PANEL_EXIT_MS = 450;
 
+// A direct link to a song gets the music screen; anything else is treated as a video.
+function guessKind(link: string): 'video' | 'audio' {
+  try {
+    return /\.(mp3|m4a|aac|wav|flac|oga|opus)$/i.test(new URL(link).pathname) ? 'audio' : 'video';
+  } catch {
+    return 'video';
+  }
+}
+
 export default function WatchRoom({
   room,
   identity,
@@ -84,6 +94,11 @@ export default function WatchRoom({
   // that was just closed. It is released shortly after, so a closed panel costs nothing.
   const [lastPanel, setLastPanel] = useState<PanelId | null>(null);
   const view = panel ?? lastPanel;
+  // A closed drawer can't be tabbed into. Set directly, since React 18 ignores an `inert` prop.
+  const drawerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    drawerRef.current?.toggleAttribute('inert', !panel);
+  }, [panel]);
   useEffect(() => {
     if (panel) {
       setLastPanel(panel);
@@ -97,7 +112,6 @@ export default function WatchRoom({
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaTitle, setMediaTitle] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
-  const [mediaKind] = useState<'video' | 'audio'>('video');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -281,6 +295,82 @@ export default function WatchRoom({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [panel, modal, fullscreen]);
+  // The header's "more" menu on small screens. It opens under its button and closes on a tap
+  // elsewhere, on Escape, or when the window changes size. It is drawn on the page itself, so
+  // the header can never clip it.
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuPanel = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuPos(null), []);
+  const toggleMenu = () => {
+    const rect = menuButton.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenuPos((open) =>
+      open ? null : { top: rect.bottom + 8, right: Math.max(12, window.innerWidth - rect.right) },
+    );
+  };
+  useEffect(() => {
+    if (!menuPos) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (menuPanel.current?.contains(target) || menuButton.current?.contains(target)) return;
+      closeMenu();
+    };
+    // Captured, so Escape closes only the menu and not the panel behind it.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      closeMenu();
+      menuButton.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', closeMenu);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('resize', closeMenu);
+    };
+  }, [menuPos, closeMenu]);
+  // Phones: the panel follows a finger dragged down from its handle, and closes on a pull of
+  // about 90px or a quick flick; otherwise it springs back. A plain tap closes it too.
+  const drawerCard = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; at: number; dy: number } | null>(null);
+  const dragged = useRef(false);
+  const dragDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    drag.current = { y: event.clientY, at: Date.now(), dy: 0 };
+    dragged.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (drawerCard.current) drawerCard.current.style.transition = 'none';
+  };
+  const dragMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    const card = drawerCard.current;
+    if (!d || !card) return;
+    d.dy = Math.max(0, event.clientY - d.y);
+    card.style.transform = `translateY(${d.dy}px)`;
+    card.style.opacity = String(Math.max(0.4, 1 - d.dy / 420));
+  };
+  const dragUp = () => {
+    const d = drag.current;
+    const card = drawerCard.current;
+    drag.current = null;
+    if (!d || !card) return;
+    dragged.current = d.dy > 6;
+    card.style.transition = '';
+    const flick = d.dy / Math.max(1, Date.now() - d.at) > 0.5;
+    if (d.dy > 90 || (d.dy > 30 && flick)) {
+      // Closing: the card carries on from where the finger left it.
+      setPanel(null);
+      requestAnimationFrame(() => {
+        card.style.transform = '';
+        card.style.opacity = '';
+      });
+    } else {
+      card.style.transform = '';
+      card.style.opacity = '';
+    }
+  };
   async function action(event: string, data: unknown = {}) {
     try {
       await request(event, data);
@@ -324,7 +414,12 @@ export default function WatchRoom({
       setSending(false);
     }
   }
-  async function addMedia(data: { title: string; url: string; kind: 'video' | 'audio' }) {
+  async function addMedia(data: {
+    title: string;
+    url: string;
+    kind: 'video' | 'audio';
+    adultConfirmed?: boolean;
+  }) {
     setBusy(true);
     setFormError('');
     try {
@@ -397,7 +492,7 @@ export default function WatchRoom({
             <Copy size={13} />
           </button>
           <button
-            className="icon-button"
+            className="icon-button header-action"
             onClick={onShare}
             aria-label="Invite friends"
             title="Invite friends"
@@ -406,7 +501,7 @@ export default function WatchRoom({
           </button>
           {isHost && (
             <button
-              className="icon-button settings-button"
+              className="icon-button settings-button header-action"
               onClick={() => setModal('settings')}
               aria-label="Room settings"
               title="Room settings"
@@ -415,13 +510,26 @@ export default function WatchRoom({
             </button>
           )}
           <button
-            className="icon-button leave-button"
+            className="icon-button leave-button header-action"
             onClick={() => setModal('leave')}
             aria-label="Leave room"
             title="Leave room"
           >
             <LogOut size={18} strokeWidth={1.75} />
           </button>
+          {/* Small screens: the three actions above fold into this one menu. */}
+          <div className="header-more">
+            <button
+              ref={menuButton}
+              className="icon-button"
+              onClick={toggleMenu}
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded={!!menuPos}
+            >
+              <MoreHorizontal size={20} strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
       </header>
       {!connected && (
@@ -466,9 +574,26 @@ export default function WatchRoom({
         className={`room-drawer ${panel ? 'open' : ''}`}
         data-panel={panel ?? ''}
         aria-hidden={!panel}
-        inert={!panel}
+        ref={drawerRef}
       >
-        <div className="drawer-card">
+        <div className="drawer-card" ref={drawerCard}>
+          {/* Phones: the handle replaces the tab strip. Tap it, or drag it down, to close. */}
+          <button
+            className="drawer-handle"
+            onPointerDown={dragDown}
+            onPointerMove={dragMove}
+            onPointerUp={dragUp}
+            onPointerCancel={dragUp}
+            onClick={() => {
+              // A drag that ends back on the handle shouldn't also count as a tap.
+              if (dragged.current) {
+                dragged.current = false;
+                return;
+              }
+              setPanel(null);
+            }}
+            aria-label="Close panel"
+          />
           <div className="drawer-head">
             <div className="drawer-tabs" role="tablist" aria-label="Room panels">
               {panels.map((tab) => (
@@ -917,7 +1042,8 @@ export default function WatchRoom({
                 void addMedia({
                   title: mediaTitle.trim(),
                   url: mediaUrl.trim(),
-                  kind: isEmbedLink ? 'video' : mediaKind,
+                  kind: isEmbedLink ? 'video' : guessKind(mediaUrl.trim()),
+                  adultConfirmed: unsyncedEmbed ? adultOk : undefined,
                 });
               }}
             >
@@ -952,13 +1078,15 @@ export default function WatchRoom({
                 {isYouTubeLink
                   ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
                   : unsyncedEmbed
-                    ? 'This site can’t be kept in sync. Everyone sees it in the room, but each person presses play on their own.'
+                    ? isHost
+                      ? 'This site can’t be kept in sync. Everyone presses play on their own, and each person confirms before it shows.'
+                      : 'Only the host can add adult sites to the queue.'
                     : isEmbedLink
                       ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
                       : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
               </p>
 
-              {unsyncedEmbed && (
+              {unsyncedEmbed && isHost && (
                 <label className="adult-confirm">
                   <input
                     type="checkbox"
@@ -993,7 +1121,7 @@ export default function WatchRoom({
                   busy ||
                   !mediaUrl.trim() ||
                   !/^https?:\/\/.+/i.test(mediaUrl.trim()) ||
-                  (unsyncedEmbed && !adultOk)
+                  (unsyncedEmbed && (!isHost || !adultOk))
                 }
               >
                 {busy ? (
@@ -1158,6 +1286,51 @@ export default function WatchRoom({
           </div>
         </Modal>
       )}
+      {menuPos &&
+        createPortal(
+          <div
+            className="header-menu"
+            role="menu"
+            ref={menuPanel}
+            style={{ top: menuPos.top, right: menuPos.right }}
+          >
+            <button
+              role="menuitem"
+              onClick={() => {
+                closeMenu();
+                onShare();
+              }}
+            >
+              <UserPlus size={17} strokeWidth={1.75} />
+              Invite friends
+            </button>
+            {isHost && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  closeMenu();
+                  setModal('settings');
+                }}
+              >
+                <Settings size={17} strokeWidth={1.75} />
+                Room settings
+              </button>
+            )}
+            <span className="header-menu-rule" role="separator" />
+            <button
+              role="menuitem"
+              className="danger"
+              onClick={() => {
+                closeMenu();
+                setModal('leave');
+              }}
+            >
+              <LogOut size={17} strokeWidth={1.75} />
+              Leave room
+            </button>
+          </div>,
+          document.body,
+        )}
       <InstallPill placement="floating" dismissible />
     </div>
   );

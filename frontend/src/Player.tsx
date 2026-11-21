@@ -144,8 +144,17 @@ export default function Player({
   // A plain iframe (XVideos): it has no player API, so it is shown but never synced or driven.
   const xvideos = embed?.site === 'xvideos';
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
+  // Adult sites stay covered on each screen until that viewer chooses to show them.
+  const adult = xvideos || !!media?.adult;
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const covered = adult && revealed !== media?.id;
 
   const embedded = !!videoId || !!embed;
+  // Whoever moves the queue on when something ends: the host, or while the host is away, the
+  // first person still here who can control playback. The queue never stalls on a missing host.
+  const hostHere = room.participants.some((p) => p.id === room.hostId && p.online);
+  const firstHere = room.participants.find((p) => p.online)?.id;
+  const advances = canControl && (hostHere ? isHost : firstHere === meId);
   // A file played without uploading: this device's copy, if it has one (whoever added it does).
   const local = media ? localFile(media.url) : null;
   const localSource = useSyncExternalStore(onLocalChange, () =>
@@ -200,7 +209,7 @@ export default function Player({
   volumeRef.current = { volume, muted: muted || silenced };
   const endedRef = useRef(() => {});
   endedRef.current = () => {
-    if (isHost && canControl) void next();
+    if (advances) void next();
   };
   // YouTube's own controls are off, but its player can still be started or paused on this device
   // alone (its play button while playback is blocked, a headset or notification button): share
@@ -258,6 +267,8 @@ export default function Player({
       range = engine.seekable();
     if (Number.isFinite(duration)) targetTime = Math.min(targetTime, duration);
     else if (range) targetTime = Math.max(range[0], Math.min(targetTime, range[1]));
+    // A live channel (Twitch) has no length and nothing to seek to: there's no position to match.
+    else if (duration === Infinity) targetTime = engine.time();
     let drift = targetTime - engine.time();
     if (
       !aligned.current &&
@@ -453,7 +464,7 @@ export default function Player({
     setDuration(0);
     setCurrentTime(0);
     setBlocked(false);
-    setLoading(!!media);
+    setLoading(!!media && !covered);
     setQualities([]);
     lastSeek.current = 0;
     aligned.current = false;
@@ -461,7 +472,7 @@ export default function Player({
     playAttempt.current = null;
     engineRef.current = null;
     const host = youtubeRef.current;
-    if (!el || !host || !media) return;
+    if (!el || !host || !media || covered) return;
     const controller = new AbortController();
     let hls: Hls | undefined,
       youtube: YouTubeEngine | undefined,
@@ -615,7 +626,7 @@ export default function Player({
       el.removeAttribute('src');
       el.load();
     };
-  }, [media?.url, media?.id, localSource, streamSrc, attempt]);
+  }, [media?.url, media?.id, localSource, streamSrc, attempt, covered]);
   useEffect(() => {
     engineRef.current?.setVolume(volume, muted || silenced);
   }, [volume, muted, silenced, media?.id]);
@@ -791,7 +802,7 @@ export default function Player({
   };
   return (
     <div
-      className={`player-shell ${controlsHidden ? 'controls-hidden' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''}`}
+      className={`player-shell ${controlsHidden ? 'controls-hidden' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''} ${!media ? 'is-empty' : ''}`}
       ref={containerRef}
     >
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
@@ -835,7 +846,7 @@ export default function Player({
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onEnded={() => {
-            if (isHost && canControl) void next();
+            if (advances) void next();
           }}
           onError={() => {
             if (embedded || !media || !videoRef.current?.getAttribute('src')) return;
@@ -886,7 +897,7 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !playback.playing && !error && !loading && !needsFile && !xvideos && (
+        {!!media && !playback.playing && !error && !loading && !needsFile && !xvideos && !covered && (
           <button
             className="center-play"
             onClick={toggle}
@@ -946,6 +957,19 @@ export default function Player({
             </label>
           </div>
         )}
+        {covered && media && (
+          <div className="player-error">
+            <Film size={28} />
+            <h3>Adult content</h3>
+            <p>
+              This one is for adults only and can’t be kept in sync. Show it on this screen only if
+              you’re 18 or older.
+            </p>
+            <button className="button secondary" onClick={() => setRevealed(media.id)}>
+              Show it
+            </button>
+          </div>
+        )}
         {blocked && !error && !needsFile && media && (
           <button className="autoplay-prompt" onClick={toggle}>
             <Play size={16} />
@@ -961,6 +985,7 @@ export default function Player({
 
         {xvideos ? (
           <>
+            <div className="unsynced-note">Not synced. Everyone presses play on their own screen.</div>
             <div className="player-controls plain-controls">
               <div className="control-row">
                 <span style={{ flex: 1 }} />

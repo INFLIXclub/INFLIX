@@ -44,6 +44,16 @@
   );
   --panel-h: clamp(240px, 44dvh, 460px);
 
+    /* Animate the player stage between full height and cinema-frame height. */
+    grid-template-rows:
+      var(--head-h)
+      var(--gap)
+      calc(100dvh - var(--head-h) - 3 * var(--gap) - var(--dock-h))
+      0px
+      var(--gap)
+      var(--dock-h)
+      var(--gap);
+
   /* Type scale */
   --fs-label: calc(11 * var(--u));
   --fs-meta: calc(12 * var(--u));
@@ -1790,7 +1800,7 @@
   justify-content: space-between;
   gap: calc(6 * var(--u));
   padding: calc(22 * var(--u)) calc(10 * var(--u)) calc(8 * var(--u));
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+  background: transparent;
   font-size: calc(12 * var(--u));
   font-weight: 500;
   color: var(--rm-white);
@@ -2555,3 +2565,321 @@
 .watch-app .inflix-install-floating {
   z-index: 120;
 }
+
+/* ==========================================================================
+   INFLIX — Watch room on phones
+   Loaded after WatchRoom.css, so these rules refine it without editing it.
+
+   1. Header "more" menu (invite, settings, leave in one three-dot button)
+   2. Phone layout: player under the header, the panel fills the rest, a
+      draggable handle instead of the tab strip, an icons-only dock with a
+      chrome device pill, and a compact empty state
+
+   The menu switches at 700px and the layout at 640px; each number appears
+   once below.
+   ========================================================================== */
+
+/* 1. HEADER MENU --------------------------------------------------------- */
+.header-more {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .watch-app .room-header .room-header-actions .header-action {
+    display: none;
+  }
+  .watch-app .room-header .room-header-actions .header-more {
+    display: block;
+  }
+  .header-more .icon-button {
+    width: 38px;
+    height: 38px;
+    color: rgb(247 246 245 / 86%);
+  }
+  .header-more .icon-button:hover,
+  .header-more .icon-button[aria-expanded='true'] {
+    background: var(--hover-wash);
+    color: #fff;
+  }
+}
+
+/* The menu itself: the same dark glass as the dialogs. Drawn on the page, above the
+   header and below any dialog. */
+.header-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 216px;
+  padding: 6px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgb(35 37 42 / 90%), rgb(15 17 21 / 92%));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 6%),
+    0 24px 60px rgb(0 0 0 / 55%),
+    0 6px 18px rgb(0 0 0 / 28%);
+  -webkit-backdrop-filter: blur(26px) saturate(130%);
+  backdrop-filter: blur(26px) saturate(130%);
+  transform-origin: top right;
+  animation: header-menu-in 170ms var(--ease-out) both;
+}
+.header-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: rgb(247 246 245 / 92%);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -0.005em;
+  text-align: left;
+  transition: background var(--t-fast);
+}
+.header-menu > button > svg {
+  color: rgb(247 246 245 / 66%);
+}
+.header-menu > button:hover,
+.header-menu > button:focus-visible {
+  background: rgb(255 255 255 / 7%);
+}
+.header-menu > button:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 40%);
+  outline-offset: -2px;
+}
+.header-menu > button.danger,
+.header-menu > button.danger > svg {
+  color: #ff5b72;
+}
+.header-menu-rule {
+  display: block;
+  height: 1px;
+  margin: 4px 12px;
+  background: rgb(255 255 255 / 8%);
+}
+@keyframes header-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .header-menu {
+    animation: none;
+  }
+}
+
+/* 2. PHONE LAYOUT -------------------------------------------------------- */
+/* The handle only exists on phones; elsewhere the tab strip does its job. */
+.drawer-handle {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .watch-app {
+    /* The player is a 16:9 frame the width of the screen. The panel takes
+       everything between it and the dock, so there is no loose space above or
+       below the player, and both edges line up with the header and the dock. */
+    --stage-h: calc((100vw - 2 * var(--gap)) * 0.5625);
+    --panel-h: max(
+      220px,
+      calc(100dvh - var(--head-h) - 4 * var(--gap) - var(--dock-h) - var(--stage-h))
+    );
+  }
+
+/* Smooth player movement in both directions */
+.watch-app .watch-stage {
+  align-items: flex-start;
+}
+
+.watch-app .player-shell:not(.is-fullscreen):not(.is-pinned) {
+  transform: translateY(
+    calc(
+      (
+        100dvh - var(--head-h) - var(--dock-h)
+        - 3 * var(--gap) - var(--stage-h)
+      ) / 2
+    )
+  );
+  transition: transform var(--rm-dur) var(--rm-ease);
+}
+
+.watch-app.with-panel .player-shell:not(.is-fullscreen):not(.is-pinned) {
+  transform: translateY(0);
+}
+
+  /* Empty player: a small, centred message. The controls have nothing to
+     control yet, so they step aside instead of overlapping it. */
+  .player-shell.is-empty .player-controls {
+    display: none;
+  }
+  .player-empty {
+    padding: 14px 22px;
+  }
+  .player-empty > h2 {
+    max-width: 16em;
+    font-size: clamp(19px, 5.6vw, 23px);
+    line-height: 1.16;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .player-empty > p {
+    max-width: 290px;
+    margin: 8px auto 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .watch-app .player-empty > .button.primary {
+    min-height: 38px;
+    margin-top: 14px;
+    padding: 0 22px;
+    gap: 7px;
+    font-size: 13px;
+  }
+  .watch-app .player-empty > .button.primary svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  /* Panel: a handle instead of the tab strip. The dock switches panels; the
+     handle closes this one with a tap or a drag down. */
+  .drawer-head {
+    display: none;
+  }
+  .drawer-handle {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 100%;
+    height: 30px;
+    padding: 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .drawer-handle::before {
+    content: '';
+    position: absolute;
+    top: 13px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 22%);
+    transition: background var(--t-base) var(--rm-ease);
+  }
+  .drawer-handle:hover::before,
+  .drawer-handle:focus-visible::before {
+    background: rgb(255 255 255 / 40%);
+  }
+  .drawer-handle:focus-visible {
+    outline: none;
+  }
+
+  /* Dock: icons only, with even breathing room all round. The selected icon is
+     red; the three device controls sit together in one chrome pill. */
+  .room-dock {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .dock-group {
+    gap: 2px;
+  }
+  .dock-button {
+    width: 46px;
+    min-width: 46px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .dock-button > span {
+    display: none;
+  }
+  .dock-button svg {
+    width: 22px;
+    height: 22px;
+  }
+  .dock-badge {
+    top: 5px;
+    right: 8px;
+  }
+  .dock-device-pill {
+    height: 44px;
+    gap: 2px;
+    margin-left: 6px;
+    padding: 4px 6px;
+    border: 0;
+    background: linear-gradient(180deg, #f1f2f4 0%, #cfd2d8 52%, #b3b7bf 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 80%),
+      inset 0 -1px 0 rgb(0 0 0 / 16%),
+      0 6px 16px -8px rgb(0 0 0 / 70%);
+  }
+  .dock-icon {
+    width: 36px;
+    height: 36px;
+    color: #14161b;
+  }
+  .dock-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .dock-icon:hover:not(:disabled) {
+    background: rgb(0 0 0 / 8%);
+    color: #000;
+  }
+  .dock-icon.on {
+    border-color: transparent;
+    background: #14161b;
+    color: #fff;
+  }
+  .dock-icon.muted {
+    color: rgb(20 22 27 / 45%);
+  }
+}
+
+/* The narrowest phones: each control gives up a few pixels so all of it fits. */
+@media (max-width: 380px) {
+  .room-dock {
+    padding: 5px 6px;
+  }
+  .dock-button {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+  .dock-device-pill {
+    height: 40px;
+    margin-left: 4px;
+  }
+  .dock-icon {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* Mobile device controls — restore the original muted grey look */
+@media (max-width: 640px) {
+  .watch-app .dock-device-pill {
+    background: rgb(255 255 255 / 0.045);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    box-shadow: none;
+  }
+
+  .watch-app .dock-icon,
+  .watch-app .dock-icon.on,
+  .watch-app .dock-icon.muted,
+  .watch-app .dock-icon:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    color: #a1a1aa;
+    box-shadow: none;
+  }
+
+  .watch-app .dock-icon:disabled {
+    opacity: 0.45;
+  }
+}
+

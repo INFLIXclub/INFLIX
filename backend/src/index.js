@@ -93,6 +93,25 @@ async function resolveFacebookShortlink(value) {
   throw new Error('Facebook Reel link has too many redirects.');
 }
 
+// The resolver makes a request to Facebook for whoever asks, so it is limited per address.
+// (Behind a reverse proxy, set `app.set('trust proxy', 1)` so each visitor is counted by
+// their own address rather than the proxy's.)
+const RESOLVE_LIMIT = 30;
+const resolveHits = new Map();
+function resolveLimited(address) {
+  const now = Date.now();
+  const hit = resolveHits.get(address);
+  if (!hit || now - hit.at > 60_000) {
+    resolveHits.set(address, { at: now, count: 1 });
+    return false;
+  }
+  return ++hit.count > RESOLVE_LIMIT;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [address, hit] of resolveHits) if (now - hit.at > 60_000) resolveHits.delete(address);
+}, 60_000).unref();
+
 const app = express();
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -129,15 +148,16 @@ app.get('/api/ice', async (_req, res) => {
 });
 
 app.post('/api/facebook/resolve', express.json({ limit: '2kb' }), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (resolveLimited(req.ip)) {
+    return res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
+  }
   try {
     const url = await resolveFacebookShortlink(req.body?.url);
-    res.setHeader('Cache-Control', 'no-store');
     res.json({ url });
   } catch (error) {
     res.status(422).json({
-      error: error instanceof Error
-        ? error.message
-        : 'Could not resolve this Facebook Reel.',
+      error: error instanceof Error ? error.message : 'Could not resolve this Facebook Reel.',
     });
   }
 });

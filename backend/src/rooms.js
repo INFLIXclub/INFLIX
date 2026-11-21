@@ -8,6 +8,9 @@ const identity = z.object({
   name: z.string().trim().min(1).max(24),
 });
 const codeSchema = z.string().regex(/^[A-Z2-9]{6}$/);
+// A request about one person or one queue item. Whether it exists is checked afterwards, so
+// the reply can say so plainly.
+const idSchema = z.object({ id: z.string().min(1).max(64) });
 const offCall = { inCall: false, mic: false, camera: false };
 // Sent when rejoining after a dropped connection, so an ongoing call isn't reset.
 export const callSchema = z
@@ -26,7 +29,19 @@ const mediaSchema = z.object({
       'Use an http or https media URL.',
     ),
   kind: z.enum(['video', 'audio']),
+  // Sent with an adult site: the host confirming everyone in the room is 18 or older.
+  adultConfirmed: z.boolean().optional(),
 });
+// Sites for adults only. They can't be kept in sync, so each viewer chooses to show them, and
+// only the host can add them.
+const ADULT_HOSTS = /(^|\.)xvideos\.com$/i;
+export function isAdultUrl(value) {
+  try {
+    return ADULT_HOSTS.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
 // Sets up the peer-to-peer connection that streams such a file to someone watching. `role` is
 // the sender's end of it, and `link` tells one connection from the next between the same two.
 export const fileSignalSchema = z.object({
@@ -272,9 +287,10 @@ export function attachRooms(
     });
     event('room:transfer', (data) => {
       const room = current('host');
-      if (!room.people.get(data.id)?.online) throw new Error('That person is not connected.');
-      room.hostId = data.id;
-      system(room, `${room.people.get(data.id).name} is now the host.`);
+      const { id } = idSchema.parse(data);
+      if (!room.people.get(id)?.online) throw new Error('That person is not connected.');
+      room.hostId = id;
+      system(room, `${room.people.get(id).name} is now the host.`);
       broadcast(room);
     });
     event('room:queue-access', (data) => {
@@ -294,24 +310,25 @@ export function attachRooms(
     });
     event('room:kick', (data) => {
       const room = current('host');
-      if (data.id === room.hostId) throw new Error('You cannot remove yourself.');
-      const person = room.people.get(data.id);
+      const { id } = idSchema.parse(data);
+      if (id === room.hostId) throw new Error('You cannot remove yourself.');
+      const person = room.people.get(id);
       if (!person) throw new Error('That person has already left.');
-      room.banned.add(data.id);
+      room.banned.add(id);
       const target = io.sockets.sockets.get(person.socketId);
       if (target) {
         target.leave(room.code);
         target.data = {};
         target.emit('room:ended', { message: 'The host removed you from this room.' });
       }
-      remove(room, data.id);
+      remove(room, id);
     });
     event('room:close', () => {
       endRoom(current('host'), 'The host ended this watch party. See you next time!');
     });
     event('chat:send', (data) => {
       const room = current();
-      const text = z.string().trim().min(1).max(1500).parse(data.text);
+      const { text } = z.object({ text: z.string().trim().min(1).max(1500) }).parse(data);
       const p = room.people.get(socket.data.personId);
       room.messages.push({ id: randomUUID(), personId: p.id, name: p.name, text, at: Date.now() });
       room.messages = room.messages.slice(-MAX_MESSAGES);
@@ -319,7 +336,9 @@ export function attachRooms(
     });
     event('reaction:send', (data) => {
       const room = current();
-      const emoji = z.enum(['❤️', '😂', '🔥', '👏', '🍿', '✨']).parse(data.emoji);
+      const { emoji } = z
+        .object({ emoji: z.enum(['❤️', '😂', '🔥', '👏', '🍿', '✨']) })
+        .parse(data);
       io.to(room.code).emit('reaction', {
         emoji,
         name: room.people.get(socket.data.personId).name,
@@ -329,7 +348,17 @@ export function attachRooms(
     event('media:add', (data) => {
       const room = current('add');
       if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');
-      const media = { ...mediaSchema.parse(data), id: randomUUID(), by: socket.data.personId };
+      const { adultConfirmed, ...fields } = mediaSchema.parse(data);
+      // An adult site plays on every screen in the room, so only the host can add one, and only
+      // after confirming everyone there is an adult. Each viewer then chooses to show it.
+      const adult = isAdultUrl(fields.url);
+      if (adult) {
+        if (!permitted(room, socket.data.personId, 'host'))
+          throw new Error('Only the host can add adult sites to the queue.');
+        if (!adultConfirmed)
+          throw new Error('Confirm that everyone in this room is 18 or older.');
+      }
+      const media = { ...fields, adult, id: randomUUID(), by: socket.data.personId };
       room.playlist.push(media);
       if (!room.currentId) {
         room.currentId = media.id;
@@ -339,18 +368,20 @@ export function attachRooms(
     });
     event('media:select', (data) => {
       const room = current('control');
-      if (!room.playlist.some((m) => m.id === data.id))
+      const { id } = idSchema.parse(data);
+      if (!room.playlist.some((m) => m.id === id))
         throw new Error('That item is no longer in the queue.');
-      room.currentId = data.id;
+      room.currentId = id;
       room.playback = { position: 0, playing: false, rate: 1, updatedAt: Date.now() };
       broadcast(room);
     });
     event('media:remove', (data) => {
       const room = current('control');
+      const { id } = idSchema.parse(data);
       const before = room.playlist;
-      room.playlist = room.playlist.filter((m) => m.id !== data.id);
+      room.playlist = room.playlist.filter((m) => m.id !== id);
       void deleteUploads(droppedUploads(before, room.playlist));
-      if (room.currentId === data.id) {
+      if (room.currentId === id) {
         room.currentId = room.playlist[0]?.id || null;
         room.playback = { position: 0, playing: false, rate: 1, updatedAt: Date.now() };
       }

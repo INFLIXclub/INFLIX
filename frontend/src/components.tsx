@@ -1,7 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowUpRight, Play, X } from 'lucide-react';
-export function Brand({ onClick, flat = false }: { onClick?: () => void; flat?: boolean }) {
-  // `flat` is the room wordmark: just the name, no mark beside it.
+
+export function Brand({
+  onClick,
+  flat = false,
+}: {
+  onClick?: () => void;
+  flat?: boolean;
+}) {
   return (
     <button
       className={flat ? 'brand brand-flat' : 'brand'}
@@ -9,20 +15,19 @@ export function Brand({ onClick, flat = false }: { onClick?: () => void; flat?: 
       aria-label="inflix home"
     >
       {flat ? (
-        <span>INFLIX</span>
+        <span className="brand-wordmark">INFLIX</span>
       ) : (
         <>
-        <span className="brand-mark">
-          <img src="/favicon.svg" alt="" />
-        </span>
-          <span>
-            INFLIX
+          <span className="brand-mark" aria-hidden="true">
+            <img src="/favicon.svg" alt="" />
           </span>
+          <span className="brand-wordmark">INFLIX</span>
         </>
       )}
     </button>
   );
 }
+
 export function Modal({
   title,
   subtitle,
