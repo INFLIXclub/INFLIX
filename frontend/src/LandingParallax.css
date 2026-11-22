@@ -1,0 +1,211 @@
+/* ==========================================================================
+   INFLIX — Landing parallax
+   A depth layer on top of styles.css. It uses the values the page already
+   tracks, and adds nothing but transforms and opacity (no layout work):
+
+   --vp   0 to 1, how far a section has scrolled through the screen. The script
+          eases it, so everything below glides instead of snapping.
+   --mx   -1 to 1, the pointer's position across the window (desktop only).
+   --pm   how strong the motion is: full on desktop, calmer on tablets and
+          phones.
+
+   Every rule is prefixed with .landing, so load order never matters, and all
+   of it sits inside prefers-reduced-motion: no-preference.
+   ========================================================================== */
+
+.landing {
+  --pm: 1;
+}
+@media (max-width: 900px) {
+  .landing {
+    --pm: 0.6;
+  }
+}
+@media (max-width: 700px) {
+  .landing {
+    --pm: 0.45;
+  }
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Layers that move get their own compositing layer. */
+  .landing .l-hero-bg img,
+  .landing .l-hero-in,
+  .landing .l-rig-main,
+  .landing .l-rig-chat,
+  .landing .l-rig-people,
+  .landing .l-rig-toast,
+  .landing .l-s-n,
+  .landing .l-laptop,
+  .landing .l-phone,
+  .landing .l-together-bg img,
+  .landing .l-finale-bg img,
+  .landing .l-sign {
+    will-change: transform;
+  }
+
+  /* 1. Hero: the picture drifts and slowly zooms; the words lift away at three
+        different speeds, so the headline, the line below it and the buttons
+        separate as you scroll. A warm glow rises from the floor. */
+  .landing .l-hero-bg img {
+    transform: translate3d(
+        calc(var(--mx, 0) * -14px),
+        calc(var(--vp, 0) * 150px * var(--pm)),
+        0
+      )
+      scale(calc(1.06 + var(--vp, 0) * 0.07));
+  }
+  .landing .l-hero-in {
+    opacity: calc(1 - var(--vp, 0) * 1.7);
+    transform: translate3d(0, calc(var(--vp, 0) * -90px * var(--pm)), 0)
+      scale(calc(1 - var(--vp, 0) * 0.035));
+  }
+  .landing .l-h1 {
+    transform: translate3d(0, calc(var(--vp, 0) * -26px * var(--pm)), 0);
+  }
+  .landing .l-sub {
+    transform: translate3d(0, calc(var(--vp, 0) * -48px * var(--pm)), 0);
+  }
+  .landing .l-hero .l-actions {
+    transform: translate3d(0, calc(var(--vp, 0) * -70px * var(--pm)), 0);
+  }
+  .landing .l-hero::after {
+    content: '';
+    position: absolute;
+    bottom: -10%;
+    left: 50%;
+    z-index: -1;
+    width: min(1100px, 120vw);
+    height: 70%;
+    translate: -50% 0;
+    background: radial-gradient(ellipse 50% 55% at 50% 100%, rgb(255 41 72 / 0.16), transparent 70%);
+    opacity: calc(0.9 - var(--vp, 0) * 1.2);
+    transform: translate3d(0, calc(var(--vp, 0) * -80px * var(--pm)), 0);
+    pointer-events: none;
+  }
+
+  /* 2. The room: the screen starts leaned back and rises into place as it
+        arrives, while the chat, the people and the toast travel at their own
+        speeds in front of it. On desktop the whole rig leans toward the pointer. */
+  .landing .l-rig-main {
+    transform: perspective(1500px) translate3d(calc(var(--mx, 0) * 8px), 0, 0)
+      rotateX(calc((1 - min(1, max(0, (var(--vp, 0.5) - 0.08) * 3.2))) * 8deg * var(--pm)))
+      rotateY(calc(var(--mx, 0) * 1.6deg))
+      scale(calc(0.9 + 0.1 * min(1, max(0, (var(--vp, 0.5) - 0.08) * 3.2))));
+  }
+  .landing .l-rig-chat {
+    transform: translate3d(
+      calc(var(--mx, 0) * 14px),
+      calc((var(--vp, 0.5) - 0.5) * -150px * var(--pm)),
+      0
+    );
+  }
+  .landing .l-rig-people {
+    transform: translate3d(
+      calc(var(--mx, 0) * -10px),
+      calc((var(--vp, 0.5) - 0.5) * 100px * var(--pm)),
+      0
+    );
+  }
+  .landing .l-rig-toast {
+    transform: translate3d(
+      calc(var(--mx, 0) * 18px),
+      calc((var(--vp, 0.5) - 0.5) * -190px * var(--pm)),
+      0
+    );
+  }
+
+  /* 3. Manifesto: a soft glow blooms behind the line as it lights up. */
+  .landing .l-manifesto {
+    position: relative;
+    isolation: isolate;
+  }
+  .landing .l-manifesto::before {
+    content: '';
+    position: absolute;
+    inset: 8% 0;
+    z-index: -1;
+    background: radial-gradient(ellipse 48% 58% at 50% 50%, rgb(255 41 72 / 0.11), transparent 70%);
+    opacity: min(1, max(0, (var(--vp, 0.5) - 0.12) * 3));
+    transform: scale(calc(0.75 + var(--vp, 0.5) * 0.45));
+    pointer-events: none;
+  }
+  .landing .l-statement {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -44px * var(--pm)), 0);
+  }
+
+  /* 4. Steps: the big numerals drift sideways as well as up, in opposite
+        directions on the two sides; the copy floats a little slower. */
+  .landing .l-s-n {
+    transform: translate3d(
+      calc((0.5 - var(--vp, 0.5)) * 70px * var(--pm)),
+      calc((var(--vp, 0.5) - 0.5) * -100px * var(--pm)),
+      0
+    );
+  }
+  .landing .l-s[data-side='r'] .l-s-n {
+    transform: translate3d(
+      calc((var(--vp, 0.5) - 0.5) * 70px * var(--pm)),
+      calc((var(--vp, 0.5) - 0.5) * -100px * var(--pm)),
+      0
+    );
+  }
+  .landing .l-s-t {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -36px * var(--pm)), 0);
+  }
+
+  /* 5. In sync: the laptop and the phone pass each other, with a slight tilt. */
+  .landing .l-laptop {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * 60px * var(--pm)), 0)
+      rotate(calc((var(--vp, 0.5) - 0.5) * -1.4deg * var(--pm)));
+  }
+  .landing .l-phone {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -130px * var(--pm)), 0)
+      rotate(calc((var(--vp, 0.5) - 0.5) * 2.4deg * var(--pm)));
+  }
+
+  /* 7. Together: the picture is the far layer; the bubbles and reactions float in
+        front of it, each at its own speed, so the conversation has depth. */
+  .landing .l-together-bg img {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -150px * var(--pm)), 0);
+  }
+  .landing .l-bub:nth-child(1) {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -70px * var(--pm)), 0);
+  }
+  .landing .l-bub:nth-child(2) {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -120px * var(--pm)), 0);
+  }
+  .landing .l-bub:nth-child(3) {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -45px * var(--pm)), 0);
+  }
+  .landing .l-chip.c1 {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -170px * var(--pm)), 0);
+  }
+  .landing .l-chip.c2 {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -100px * var(--pm)), 0);
+  }
+  .landing .l-chip.c3 {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -210px * var(--pm)), 0);
+  }
+  .landing .l-voice {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -55px * var(--pm)), 0);
+  }
+
+  /* 8. Private: the host's panel floats against the copy. */
+  .landing .l-host {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -56px * var(--pm)), 0);
+  }
+
+  /* 10. Finale: the picture drifts, the message rises, and the huge signature
+         climbs into view from below. */
+  .landing .l-finale-bg img {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -110px * var(--pm)), 0);
+  }
+  .landing .l-finale-in {
+    transform: translate3d(0, calc((var(--vp, 0.5) - 0.5) * -52px * var(--pm)), 0);
+  }
+  .landing .l-sign {
+    transform: translate3d(0, calc((0.5 - var(--vp, 0.5)) * 150px * var(--pm)), 0);
+  }
+}

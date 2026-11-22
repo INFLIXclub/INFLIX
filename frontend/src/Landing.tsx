@@ -1,3 +1,4 @@
+import './LandingParallax.css';
 import {
   Fragment,
   useEffect,
@@ -104,6 +105,9 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
  * - elements marked [data-reveal] get data-in="true" once, when they enter the viewport;
  * - elements marked [data-progress] get a --vp custom property (0 to 1) while on screen,
  *   which the stylesheet turns into parallax, scale, the manifesto and the sync bars.
+ *   The value is eased toward where the scroll position says it should be, rather than
+ *   set straight to it, so the motion glides instead of snapping with the wheel;
+ * - the .l-progress hairline at the top gets --page, how far down the page you are.
  * With reduced motion everything is shown immediately and nothing follows the scroll.
  */
 function useLandingMotion(root: RefObject<HTMLElement | null>) {
@@ -131,24 +135,50 @@ function useLandingMotion(root: RefObject<HTMLElement | null>) {
     if (reduce) return () => io?.disconnect();
 
     const tracked = Array.from(el.querySelectorAll<HTMLElement>('[data-progress]'));
+    const bar = el.querySelector<HTMLElement>('.l-progress');
+    const eased = new Map<HTMLElement, { target: number; value: number; on: boolean }>();
+    for (const node of tracked) eased.set(node, { target: 0, value: 0, on: false });
+    // How much of the remaining distance is covered each frame.
+    const EASE = 0.13;
     let frame = 0;
-    const update = () => {
+    let first = true;
+    const tick = () => {
       frame = 0;
       const vh = window.innerHeight;
+      // Read every position first, then write, so the browser lays out only once.
       for (const node of tracked) {
+        const s = eased.get(node)!;
         const rect = node.getBoundingClientRect();
-        if (rect.bottom < -vh * 0.25 || rect.top > vh * 1.25) continue;
-        const progress =
+        s.on = !(rect.bottom < -vh * 0.25 || rect.top > vh * 1.25);
+        s.target =
           node.dataset.progress === 'exit'
             ? clamp(-rect.top / rect.height)
             : clamp((vh - rect.top) / (vh + rect.height));
-        node.style.setProperty('--vp', progress.toFixed(4));
+        // The first pass, and anything off screen, simply sits at its place.
+        if (first || !s.on) s.value = s.target;
       }
+      let moving = false;
+      for (const node of tracked) {
+        const s = eased.get(node)!;
+        if (!s.on && !first) continue;
+        const gap = s.target - s.value;
+        if (Math.abs(gap) > 0.0005) {
+          s.value += gap * EASE;
+          moving = true;
+        } else s.value = s.target;
+        node.style.setProperty('--vp', s.value.toFixed(4));
+      }
+      first = false;
+      if (bar) {
+        const max = document.documentElement.scrollHeight - vh;
+        bar.style.setProperty('--page', (max > 0 ? clamp(window.scrollY / max) : 0).toFixed(4));
+      }
+      if (moving) frame = requestAnimationFrame(tick);
     };
     const queue = () => {
-      if (!frame) frame = requestAnimationFrame(update);
+      if (!frame) frame = requestAnimationFrame(tick);
     };
-    update();
+    tick();
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', queue);
     return () => {
@@ -156,6 +186,51 @@ function useLandingMotion(root: RefObject<HTMLElement | null>) {
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('scroll', queue);
       window.removeEventListener('resize', queue);
+    };
+  }, [root]);
+}
+
+/**
+ * Pointer depth, desktop only: sets --mx (-1 to 1, the pointer's place across the window)
+ * on the elements marked [data-depth], eased so the layers settle softly. Nothing happens
+ * on touch screens or with reduced motion.
+ */
+function usePointerDepth(root: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (reduce || !fine) return;
+    const targets = Array.from(el.querySelectorAll<HTMLElement>('[data-depth]'));
+    let goal = 0;
+    let now = 0;
+    let frame = 0;
+    const tick = () => {
+      frame = 0;
+      now += (goal - now) * 0.07;
+      const settled = Math.abs(goal - now) < 0.001;
+      if (settled) now = goal;
+      for (const node of targets) node.style.setProperty('--mx', now.toFixed(4));
+      if (!settled) frame = requestAnimationFrame(tick);
+    };
+    const queue = () => {
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    const move = (event: PointerEvent) => {
+      goal = (event.clientX / window.innerWidth - 0.5) * 2;
+      queue();
+    };
+    const leave = () => {
+      goal = 0;
+      queue();
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    document.documentElement.addEventListener('pointerleave', leave);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', move);
+      document.documentElement.removeEventListener('pointerleave', leave);
     };
   }, [root]);
 }
@@ -219,7 +294,6 @@ export default function Landing({
   onCreate: () => void;
   onJoin: () => void;
 }) {
-
   const root = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const video = useRef<HTMLVideoElement>(null);
@@ -232,46 +306,46 @@ export default function Landing({
   const selected = categories[tab];
   const [installVisible, setInstallVisible] = useState(false);
   useEffect(() => {
-  const section = root.current?.querySelector('.l-manifesto');
-  if (!section) return;
+    const section = root.current?.querySelector('.l-manifesto');
+    if (!section) return;
 
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.isIntersecting) {
-        setInstallVisible(true);
-        observer.disconnect();
-      }
-    },
-    { threshold: 0.15 },
-  );
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setInstallVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.15 },
+    );
 
-  observer.observe(section);
-  return () => observer.disconnect();
-}, []);
-useLandingMotion(root);
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+  useLandingMotion(root);
+  usePointerDepth(root);
 
-// Progressive navbar scroll animation
-useEffect(() => {
-  const nav = root.current?.querySelector<HTMLElement>('.l-capsule');
-  if (!nav) return;
+  // Progressive navbar scroll animation
+  useEffect(() => {
+    const nav = root.current?.querySelector<HTMLElement>('.l-capsule');
+    if (!nav) return;
 
-  const update = () => {
-    const y = window.scrollY;
-    const h = window.innerHeight;
+    const update = () => {
+      const y = window.scrollY;
+      const h = window.innerHeight;
 
-    nav.classList.toggle('is-pill', y > h * 0.5);
-    nav.classList.toggle('is-join', y > h * 1.5);
-    nav.classList.toggle('is-create', y > h * 2.5);
-  };
+      nav.classList.toggle('is-pill', y > h * 0.5);
+      nav.classList.toggle('is-join', y > h * 1.5);
+      nav.classList.toggle('is-create', y > h * 2.5);
+    };
 
-  window.addEventListener('scroll', update, { passive: true });
-  update();
+    window.addEventListener('scroll', update, { passive: true });
+    update();
 
-  return () => window.removeEventListener('scroll', update);
-}, []);
+    return () => window.removeEventListener('scroll', update);
+  }, []);
 
-function toggleDemo() {
-
+  function toggleDemo() {
     const el = video.current;
     if (!el) return;
     if (el.paused) el.play().catch(() => setDemoError(true));
@@ -293,6 +367,11 @@ function toggleDemo() {
 
   return (
     <div className="landing" ref={root}>
+      {/* A hairline that fills as you read down the page. */}
+      <div className="l-progress" aria-hidden="true">
+        <i />
+      </div>
+
       {/* The only navigation: a floating glass capsule with the two actions. */}
       <header className="l-capsule">
         <Brand onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
@@ -306,13 +385,13 @@ function toggleDemo() {
 
       <main>
         {/* 1. Hero: a projector in the dark */}
-        <section className="l-hero" data-progress="exit">
+        <section className="l-hero" data-progress="exit" data-depth>
           <div className="l-hero-bg" aria-hidden="true">
             <img src="/images/cinema.jpg" alt="" />
           </div>
           <div className="l-hero-in">
             <span className="l-pill l-glass">
-              <span className="live-dot" /> The private cinema for you and your people
+             A private theater for you and your people.
             </span>
             <h1 className="l-h1" aria-label="Different places. Same moment.">
               <span className="l-line" aria-hidden="true">
@@ -331,7 +410,7 @@ function toggleDemo() {
             </div>
           </div>
           <div className="l-hero-chip l-glass" aria-hidden="true">
-            <span className="live-dot" /> No tickets. No distance. Just INFLIX.
+           No tickets. No distance. Just INFLIX.
           </div>
         </section>
 
@@ -345,23 +424,23 @@ function toggleDemo() {
               nothing you don’t.
             </p>
           </div>
-          <div className="l-rig">
+          <div className="l-rig" data-depth>
             <div className="l-rig-main">
               <button
                 className="l-screen"
                 onClick={() => setDemo(true)}
                 aria-label="Play a preview of Sintel"
               >
-            <span className="l-frame">
-              <video
-                src="/videos/fightclubclip.mp4"
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="metadata"
-              />
-            </span>
+                <span className="l-frame">
+                  <video
+                    src="/videos/fightclubclip.mp4"
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                  />
+                </span>
                 <span className="l-shade" />
                 <span className="l-top-bar">
                   <span>
@@ -604,56 +683,81 @@ function toggleDemo() {
           </div>
         </section>
 
-        {/* 8. Private: the host's controls */}
-        <section className="l-private content-width">
-          <div className="l-private-copy" data-reveal>
-            <span className="l-kick">Your room. Your rules.</span>
-            <h2 className="l-h2">Private by design. Yours to command.</h2>
-            <p className="l-lede">
-              Rooms have no public listing. Lock the door, choose who holds the remote, and decide
-              who stays.
-            </p>
-            <p className="l-triplet">
-              No sign-up.
-              <br />
-              No listing.
-              <br />
-              No strangers.
-            </p>
-          </div>
-          <div className="l-host l-glass" aria-hidden="true" data-reveal style={delay(1)}>
-            <div className="l-host-top">
-              <span>
-                <small>Room code</small>
-                <strong>KR7 M2Q</strong>
-              </span>
-              <span className="l-pill l-glass">
-                <Lock size={13} /> Locked
-              </span>
-            </div>
-            <div className="l-host-row">
-              <span>
-                <b>Everyone gets the remote</b>
-                <small>Let friends play, pause and choose media.</small>
-              </span>
-              <i className="l-sw" />
-            </div>
-            <div className="l-host-row">
-              <span>
-                <b>Lock the room</b>
-                <small>Keep new guests out. Friends keep their seat.</small>
-              </span>
-              <i className="l-sw on" />
-            </div>
-            <div className="l-host-row">
-              <span>
-                <b>Queue access</b>
-                <small>Let someone add to tonight’s lineup.</small>
-              </span>
-              <i className="l-sw on" />
-            </div>
-          </div>
-        </section>
+{/* 8. Private: the host's controls */}
+<section className="l-private content-width" data-progress>
+  <div className="l-private-copy" data-reveal>
+    <span className="l-kick">Your room. Your rules.</span>
+    <h2 className="l-h2">Private by design. Yours to command.</h2>
+    <p className="l-lede">
+      Rooms have no public listing. Lock the door, choose who holds the remote, and decide
+      who stays.
+    </p>
+    <p className="l-triplet">
+      No sign-up.
+      <br />
+      No listing.
+      <br />
+      No strangers.
+    </p>
+  </div>
+
+  <div className="l-host l-glass" data-reveal style={delay(1)}>
+    <div className="l-host-top">
+      <span>
+        <small>Room code</small>
+        <strong>KR7 M2Q</strong>
+      </span>
+      <span className="l-pill l-glass">
+        <Lock size={13} /> Locked
+      </span>
+    </div>
+
+    <div className="l-host-row">
+      <span>
+        <b>Everyone gets the remote</b>
+        <small>Let friends play, pause and choose media.</small>
+      </span>
+      <button
+        type="button"
+        className="l-sw"
+        aria-label="Toggle everyone gets the remote"
+        onClick={(e) => e.currentTarget.classList.toggle("on")}
+      >
+        <span />
+      </button>
+    </div>
+
+    <div className="l-host-row">
+      <span>
+        <b>Lock the room</b>
+        <small>Keep new guests out. Friends keep their seat.</small>
+      </span>
+      <button
+        type="button"
+        className="l-sw on"
+        aria-label="Toggle lock the room"
+        onClick={(e) => e.currentTarget.classList.toggle("on")}
+      >
+        <span />
+      </button>
+    </div>
+
+    <div className="l-host-row">
+      <span>
+        <b>Queue access</b>
+        <small>Let someone add to tonight’s lineup.</small>
+      </span>
+      <button
+        type="button"
+        className="l-sw on"
+        aria-label="Toggle queue access"
+        onClick={(e) => e.currentTarget.classList.toggle("on")}
+      >
+        <span />
+      </button>
+    </div>
+  </div>
+</section>
 
         {/* 9. Questions */}
         <section className="l-faq content-width" id="questions">
@@ -725,6 +829,7 @@ function toggleDemo() {
             setDemoError(false);
           }}
           className="demo-modal"
+          showSymbol={false}
         >
           <video
             ref={video}
@@ -736,11 +841,13 @@ function toggleDemo() {
             onError={() => setDemoError(true)}
             poster="/images/fightclubposter.jpg"
           />
+
           <div className="demo-actions">
             <button className="button secondary" onClick={toggleDemo}>
               {playing ? <Pause size={17} /> : <Play size={17} />}
               {playing ? 'Pause' : 'Play preview'}
             </button>
+
             <button
               className="icon-button"
               onClick={() => setMuted(!muted)}
@@ -748,6 +855,7 @@ function toggleDemo() {
             >
               {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
             </button>
+
             <button
               className="button primary"
               onClick={() => {
@@ -758,6 +866,7 @@ function toggleDemo() {
               Watch with friends <ArrowRight size={16} />
             </button>
           </div>
+
           {demoError && (
             <p className="form-error">
               This preview couldn’t load. You can still create a room and add your own media link.
@@ -766,9 +875,7 @@ function toggleDemo() {
         </Modal>
       )}
 
-      {installVisible && (
-        <InstallPill placement="floating" dismissible animated />
-      )}
+      {installVisible && <InstallPill placement="floating" dismissible animated />}
     </div>
   );
 }

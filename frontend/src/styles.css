@@ -2242,29 +2242,163 @@ input[type='file']::file-selector-button {
   color: var(--accent-soft);
 }
 
-/* Demo dialog */
-.demo-modal {
-  width: 750px;
+/* Demo dialog — compact premium glass */
+.modal.demo-modal {
+  position: relative;
+  box-sizing: border-box;
+
+  width: min(900px, calc(100vw - 40px));
+  max-width: 900px;
+  max-height: calc(100dvh - 48px);
+
+  overflow: hidden;
+  padding: 30px;
+
+  color: #f5f3f0;
+  background:
+    radial-gradient(
+      ellipse at 12% 0%,
+      rgb(255 255 255 / 7%),
+      transparent 48%
+    ),
+    linear-gradient(
+      135deg,
+      rgb(25 25 28 / 94%),
+      rgb(8 8 10 / 97%)
+    );
+
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 28px;
+
+  box-shadow:
+    0 28px 80px rgb(0 0 0 / 50%),
+    inset 0 1px 0 rgb(255 255 255 / 4%);
+
+  -webkit-backdrop-filter: blur(32px) saturate(125%);
+  backdrop-filter: blur(32px) saturate(125%);
 }
-.demo-modal video {
+
+/* Close button */
+.modal.demo-modal .modal-close {
+  position: absolute;
+  top: 25px;
+  right: 25px;
+  z-index: 10;
+
+  color: rgb(255 255 255 / 68%);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.modal.demo-modal .modal-close:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 8%);
+}
+
+/* Video preview */
+.modal.demo-modal video,
+.modal.demo-modal iframe {
+  display: block;
   width: 100%;
+  height: auto;
+  max-height: 50dvh;
   aspect-ratio: 16 / 9;
   object-fit: contain;
-  background: var(--obsidian);
-  border-radius: var(--r-m);
+
+  background: #080809;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 16px;
 }
+
+/* Bottom actions */
 .demo-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-top: 18px;
 }
+
 .demo-actions .button {
+  min-height: 44px;
   font-size: 13px;
-  min-height: 42px;
 }
+
 .demo-actions .primary {
   margin-left: auto;
+}
+
+/* Demo modal — blurred background */
+.modal-backdrop:has(.modal.demo-modal) {
+  background: rgb(0 0 0 / 48%);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+  backdrop-filter: blur(12px) saturate(115%);
+}
+
+/* Mobile */
+@media (max-width: 760px) {
+  .modal.demo-modal {
+    width: calc(100vw - 32px);
+    max-width: 520px;
+    max-height: calc(100dvh - 32px);
+    padding: 24px;
+    border-radius: 24px;
+    overflow-y: auto;
+  }
+
+  .modal.demo-modal .modal-close {
+    top: 20px;
+    right: 20px;
+  }
+
+  .modal.demo-modal video,
+  .modal.demo-modal iframe {
+    width: 100%;
+    height: auto;
+    max-height: 42dvh;
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+  }
+
+  .demo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .demo-actions .button {
+    min-width: 0;
+    min-height: 46px;
+    font-size: 13px;
+  }
+
+  .demo-actions .secondary {
+    flex: 1 1 auto;
+  }
+
+  .demo-actions .icon-button {
+    flex: 0 0 42px;
+  }
+
+  .demo-actions .primary {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .modal.demo-modal {
+    padding: 18px;
+    border-radius: 20px;
+  }
+
+  .demo-actions {
+    gap: 8px;
+  }
 }
 
 /* Settings rows (base; the settings dialog refines them below) */
@@ -4052,4 +4186,8 @@ input[type='file']::file-selector-button {
   outline-offset: 2px;
   border-color: rgb(255 255 255 / 22%);
   box-shadow: none;
+}
+
+.l-private .l-sw.on {
+  background: #F04F5A;
 }
