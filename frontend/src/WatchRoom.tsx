@@ -907,7 +907,7 @@ export default function WatchRoom({
               <div className="panel-title">
                 <div>
                   <h3>Good company</h3>
-                  <p>{online} of 8 seats filled</p>
+                  <p>{online} people joined</p>
                 </div>
                 <button className="icon-button" onClick={onShare} aria-label="Invite friends">
                   <UserPlus size={20} />
