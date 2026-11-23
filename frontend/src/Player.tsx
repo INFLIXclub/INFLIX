@@ -988,7 +988,6 @@ export default function Player({
 
         {xvideos ? (
           <>
-            <div className="unsynced-note">Not synced. Everyone presses play on their own screen.</div>
             <div className="player-controls plain-controls">
               <div className="control-row">
                 <span style={{ flex: 1 }} />
