@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   EMPTY_MS,
   MAX_MESSAGES,
