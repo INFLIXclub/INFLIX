@@ -1,5 +1,5 @@
 import { createClient } from '@libsql/client';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 let client;
 let schemaPromise;
@@ -31,37 +31,42 @@ export function ensureAuthSchema() {
       )
     `);
 
-    const version = '001_auth_schema';
-    const existing = await db.execute({
-      sql: 'SELECT version FROM auth_schema_migrations WHERE version = ?',
-      args: [version],
-    });
+    const directory = new URL('./migrations/', import.meta.url);
+    const files = (await readdir(directory))
+      .filter((file) => /^\d{3}_[a-z0-9_]+\.sql$/.test(file))
+      .sort();
 
-    if (existing.rows.length > 0) return;
+    for (const file of files) {
+      const version = file.replace(/\.sql$/, '');
 
-    const migration = await readFile(
-      new URL('./migrations/001_auth_schema.sql', import.meta.url),
-      'utf8',
-    );
+      const existing = await db.execute({
+        sql: 'SELECT version FROM auth_schema_migrations WHERE version = ?',
+        args: [version],
+      });
 
-    const statements = migration
-      .split(';')
-      .map((statement) => statement.trim())
-      .filter(Boolean);
+      if (existing.rows.length > 0) continue;
 
-    await db.batch(
-      [
-        ...statements.map((sql) => ({ sql, args: [] })),
-        {
-          sql: `
-            INSERT OR IGNORE INTO auth_schema_migrations (version, applied_at)
-            VALUES (?, ?)
-          `,
-          args: [version, Math.floor(Date.now() / 1000)],
-        },
-      ],
-      'write',
-    );
+      const migration = await readFile(new URL(file, directory), 'utf8');
+
+      const statements = migration
+        .split(';')
+        .map((statement) => statement.trim())
+        .filter(Boolean);
+
+      await db.batch(
+        [
+          ...statements.map((sql) => ({ sql, args: [] })),
+          {
+            sql: `
+              INSERT OR IGNORE INTO auth_schema_migrations (version, applied_at)
+              VALUES (?, ?)
+            `,
+            args: [version, Math.floor(Date.now() / 1000)],
+          },
+        ],
+        'write',
+      );
+    }
   })().catch((error) => {
     schemaPromise = undefined;
     throw error;
