@@ -1,3 +1,31 @@
+/* ---------- Page lock: no scroll, no scrollbar, no bounce ---------- */
+
+html.inflix-lock,
+body.inflix-lock,
+body.inflix-lock #root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.inflix-lock::-webkit-scrollbar,
+body.inflix-lock::-webkit-scrollbar,
+body.inflix-lock #root::-webkit-scrollbar,
+.inflix-home::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
+/* ---------- Base ---------- */
 
 .inflix-home,
 .inflix-home * {
@@ -13,25 +41,23 @@
   inset: 0;
   isolation: isolate;
   width: 100%;
-  height: 100svh;
-  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  scrollbar-width: none;
 
   color: var(--inflix-text);
   background:
-    radial-gradient(
-      ellipse at 50% 38%,
-      rgba(233, 35, 67, 0.10),
-      transparent 48%
-    ),
+    radial-gradient(ellipse at 50% 38%, rgba(233, 35, 67, 0.1), transparent 48%),
     linear-gradient(180deg, #080809 0%, #050506 100%);
 
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Keep the entire experience motionless */
-
+/* Keep everything motionless */
 .inflix-home *,
 .inflix-home *::before,
 .inflix-home *::after {
@@ -40,7 +66,13 @@
   scroll-behavior: auto !important;
 }
 
-/* Ambient background */
+/* Buttons and links stay tappable even with touch-action: none on the page */
+.inflix-home button,
+.inflix-home a {
+  touch-action: manipulation;
+}
+
+/* ---------- Ambient glow ---------- */
 
 .inflix-home__ambient {
   position: absolute;
@@ -51,38 +83,31 @@
   height: 420px;
   transform: translateX(-50%);
   pointer-events: none;
-  background: radial-gradient(
-    ellipse,
-    rgba(233, 35, 67, 0.10),
-    transparent 68%
-  );
+  background: radial-gradient(ellipse, rgba(233, 35, 67, 0.1), transparent 68%);
   filter: blur(30px);
 }
 
-/* Page layout */
+/* ---------- Layout ---------- */
 
 .inflix-home__inner {
   display: flex;
   flex-direction: column;
-
   width: min(100%, 560px);
   height: 100%;
   min-height: 0;
-
   margin: 0 auto;
-
   padding:
-    max(24px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-top))
     28px
-    max(18px, env(safe-area-inset-bottom));
-
+    max(14px, env(safe-area-inset-bottom));
   overflow: hidden;
 }
 
-/* Header */
+/* ---------- Header ---------- */
 
 .inflix-home__header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   min-height: 44px;
@@ -108,23 +133,24 @@
   cursor: pointer;
 }
 
-/* Hero */
+/* ---------- Hero (takes the flexible space) ---------- */
 
 .inflix-home__hero {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  align-items: stretch;
-  margin-top: clamp(24px, 4.8svh, 44px);
+  min-height: 0;
+  margin-top: 12px;
 }
 
-/* Three cinematic image panels */
-
+/* Image stack: grows/shrinks to fit whatever height is left */
 .inflix-home__visual {
   position: relative;
+  flex: 1 1 0;
   width: min(100%, 390px);
-  height: clamp(175px, 24svh, 215px);
-  margin: 0 auto clamp(20px, 3svh, 26px);
-  perspective: 1000px;
+  min-height: 110px;
+  max-height: 230px;
+  margin: 0 auto 18px;
   isolation: isolate;
 }
 
@@ -135,8 +161,8 @@
   border-radius: 24px;
   background: #141416;
   box-shadow:
-    0 20px 48px rgba(0, 0, 0, 0.40),
-    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    0 20px 48px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .inflix-home__screen img {
@@ -145,8 +171,6 @@
   height: 100%;
   object-fit: cover;
 }
-
-/* Left rear panel */
 
 .inflix-home__screen--left {
   z-index: 1;
@@ -159,8 +183,6 @@
   filter: saturate(0.82) brightness(0.62);
 }
 
-/* Right rear panel */
-
 .inflix-home__screen--right {
   z-index: 1;
   top: 15%;
@@ -171,8 +193,6 @@
   opacity: 0.55;
   filter: saturate(0.82) brightness(0.62);
 }
-
-/* Front panel — independent angle and highest layer */
 
 .inflix-home__screen--front {
   z-index: 2;
@@ -194,14 +214,8 @@
 .inflix-home__screen-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.02) 25%,
-    rgba(0, 0, 0, 0.62) 100%
-  );
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.02) 25%, rgba(0, 0, 0, 0.62) 100%);
 }
-
-/* Play button */
 
 .inflix-home__play {
   position: absolute;
@@ -215,7 +229,7 @@
   border: 1px solid rgba(255, 255, 255, 0.42);
   border-radius: 50%;
   background: rgba(15, 13, 15, 0.65);
-  color: white;
+  color: #fff;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
@@ -238,15 +252,16 @@
   text-align: center;
 }
 
-/* Welcome text */
+/* ---------- Welcome text ---------- */
 
 .inflix-home__welcome {
+  flex: 0 0 auto;
   width: 100%;
   text-align: left;
 }
 
 .inflix-home__eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   color: #a7a4ae;
   font-size: 10px;
   font-weight: 650;
@@ -257,7 +272,7 @@
   max-width: 440px;
   margin: 0;
   color: #f8f6f6;
-  font-size: clamp(35px, 8.6vw, 48px);
+  font-size: clamp(32px, 8.6vw, 48px);
   font-weight: 750;
   letter-spacing: -0.065em;
   line-height: 0.99;
@@ -270,28 +285,23 @@
 
 .inflix-home__description {
   max-width: 390px;
-  margin: 13px 0 0;
+  margin: 12px 0 0;
   color: var(--inflix-muted);
   font-size: 14px;
   line-height: 1.5;
 }
 
-/* Feature rows — no numbers */
+/* ---------- Feature rows ---------- */
 
 .inflix-home__highlights {
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  margin-top: clamp(20px, 3.5svh, 30px);
+  margin-top: 14px;
 }
 
 .inflix-home__highlight {
-  display: block;
-  padding: 10px 0;
-}
-
-.inflix-home__highlight-index {
-  display: none !important;
+  padding: 8px 0;
 }
 
 .inflix-home__highlight h2 {
@@ -304,19 +314,19 @@
 }
 
 .inflix-home__highlight p {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   color: #929099;
   font-size: 12px;
   line-height: 1.4;
 }
 
-/* Actions */
+/* ---------- Actions ---------- */
 
 .inflix-home__actions {
   display: grid;
+  flex: 0 0 auto;
   gap: 10px;
-  margin-top: auto;
-  padding-top: clamp(18px, 3svh, 26px);
+  padding-top: 14px;
 }
 
 .inflix-home__primary,
@@ -341,7 +351,7 @@
   color: #fff;
   box-shadow:
     0 10px 26px rgba(233, 35, 67, 0.17),
-    inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .inflix-home__secondary {
@@ -354,44 +364,33 @@
   color: #fff;
 }
 
-/* Footer */
+/* ---------- Footer ---------- */
 
 .inflix-home__footer {
-  padding-top: 12px;
+  flex: 0 0 auto;
+  padding-top: 10px;
   color: #77747e;
   font-size: 10px;
   letter-spacing: 0.035em;
   text-align: center;
 }
 
-/* Short mobile screens */
+/* ---------- Short screens ---------- */
 
 @media (max-height: 740px) {
   .inflix-home__inner {
-    padding-top: max(16px, env(safe-area-inset-top));
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-top: max(14px, env(safe-area-inset-top));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
 
-  .inflix-home__hero {
-    margin-top: 14px;
-  }
-
-  .inflix-home__visual {
-    height: clamp(132px, 18svh, 165px);
-    margin-bottom: 14px;
-  }
-
-  .inflix-home__highlights {
-    margin-top: 14px;
-  }
-
-  .inflix-home__highlight {
-    padding: 7px 0;
-  }
-
-  .inflix-home__actions {
-    padding-top: 14px;
-  }
+  .inflix-home__header { min-height: 36px; }
+  .inflix-home__hero { margin-top: 8px; }
+  .inflix-home__visual { min-height: 90px; margin-bottom: 12px; }
+  .inflix-home__eyebrow { margin-bottom: 8px; }
+  .inflix-home__description { margin-top: 8px; font-size: 13px; }
+  .inflix-home__highlights { margin-top: 8px; }
+  .inflix-home__highlight { padding: 5px 0; }
+  .inflix-home__actions { padding-top: 10px; }
 
   .inflix-home__primary,
   .inflix-home__secondary {
@@ -399,20 +398,16 @@
   }
 }
 
-/* Wider phones */
+/* ---------- Wider phones ---------- */
 
 @media (min-width: 430px) {
   .inflix-home__inner {
     padding-right: 34px;
     padding-left: 34px;
   }
-
-  .inflix-home__visual {
-    height: clamp(180px, 24svh, 220px);
-  }
 }
 
-/* Reduced transparency support */
+/* ---------- Reduced transparency ---------- */
 
 @media (prefers-reduced-transparency: reduce) {
   .inflix-home__play {
@@ -420,38 +415,4 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-}
-
-/* Fixed mobile viewport — prevent page movement and scrollbar */
-
-html:has(.inflix-home),
-body:has(.inflix-home),
-#root:has(.inflix-home) {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  overflow: hidden !important;
-  overscroll-behavior: none;
-}
-
-.inflix-home {
-  overscroll-behavior: none;
-  touch-action: pan-x;
-}
-
-/* Remove the unwanted right-edge scrollbar */
-
-html:has(.inflix-home),
-body:has(.inflix-home),
-#root:has(.inflix-home) {
-  scrollbar-width: none !important;
-  scrollbar-color: transparent transparent !important;
-}
-
-html:has(.inflix-home)::-webkit-scrollbar,
-body:has(.inflix-home)::-webkit-scrollbar,
-#root:has(.inflix-home)::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  background: transparent !important;
 }
