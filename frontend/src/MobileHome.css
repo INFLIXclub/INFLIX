@@ -445,14 +445,13 @@ html:has(.inflix-home),
 body:has(.inflix-home),
 #root:has(.inflix-home) {
   scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
+  scrollbar-color: transparent transparent !important;
 }
 
 html:has(.inflix-home)::-webkit-scrollbar,
 body:has(.inflix-home)::-webkit-scrollbar,
-#root:has(.inflix-home)::-webkit-scrollbar,
-.inflix-home::-webkit-scrollbar {
+#root:has(.inflix-home)::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
-  height: 0 !important;
+  background: transparent !important;
 }
