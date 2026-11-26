@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { deleteUploads, droppedUploads } from './uploads.js';
 
 const identity = z.object({

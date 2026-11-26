@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { attachRooms } from './rooms.js';
 import { iceServers } from './ice.js';
 import { sameSecret, uploadHandler } from './uploads.js';
-
+import { authHandler } from './auth/http.js';
 const FACEBOOK_HOSTS = new Set([
   'facebook.com',
   'www.facebook.com',
@@ -114,12 +114,17 @@ setInterval(() => {
 
 const app = express();
 app.disable('x-powered-by');
+
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
   next();
 });
+
+// Authentication API
+app.all('/api/auth/:action', express.json({ limit: '16kb' }), authHandler);
+
 const server = createServer(app);
 const io = new Server(server, {
   maxHttpBufferSize: 100_000,

@@ -1,0 +1,874 @@
+/* ==========================================================================
+
+   INFLIX — dedicated mobile landing page.
+
+   The desktop landing and its files remain untouched.
+
+   1. Page
+
+   2. Header (log in, sign up, menu)
+
+   3. Menu sheet and notice
+
+   4. Phone layout, section by section
+
+   5. Reduced motion
+
+   \========================================================================== */
+
+/* 1. PAGE ---------------------------------------------------------------- */
+
+.mobile-landing {
+
+  --pm: 0.72;
+
+  overflow: clip;
+
+  width: 100%;
+
+  background: #050505;
+
+}
+
+/* Anchor links stop below the fixed header instead of under it. */
+
+.mobile-landing [id] {
+
+  scroll-margin-top: 76px;
+
+}
+
+/* 2. HEADER — compact glass capsule ------------------------------------- */
+.mobile-landing .m-header {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 60;
+  box-sizing: border-box;
+  width: 170px;
+  max-width: calc(100vw - 12px);
+  height: 44px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  background: linear-gradient(
+    120deg,
+    rgb(5 5 7 / 56%) 0%,
+    rgb(5 5 7 / 42%) 52%,
+    rgb(3 3 5 / 58%) 100%
+  );
+  box-shadow:
+    0 10px 30px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    inset 0 -1px 0 rgb(255 255 255 / 2%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  transform: translateX(-50%);
+  transition: width 520ms cubic-bezier(.22, 1, .36, 1), background-color 240ms ease,
+    border-color 240ms ease, box-shadow 240ms ease;
+  will-change: width;
+}
+.mobile-landing .m-header.show-create { width: 284px; }
+.mobile-landing .m-header.show-join { width: 362px; }
+.mobile-landing .m-header.is-menu-open,
+.mobile-landing .m-header.is-menu-open.show-create,
+.mobile-landing .m-header.is-menu-open.show-join {
+  width: 170px;
+  background: rgb(5 5 7 / 76%);
+  border-color: rgb(255 255 255 / 9%);
+}
+.mobile-landing .m-header-bar {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 100px 0px 24px;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 42px;
+  padding: 0 13px 0 9px;
+  white-space: nowrap;
+  transition: grid-template-columns 520ms cubic-bezier(.22, 1, .36, 1);
+}
+.mobile-landing .m-brand {
+  display: inline-flex;
+  grid-column: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100px;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f8f7f5;
+  font: 800 15px/1 var(--font-body);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-landing .m-brand img {
+  display: block;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.mobile-landing .m-room-actions {
+  grid-column: 2;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 0;
+  min-width: 0;
+  height: 32px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: none;
+  transition: width 520ms cubic-bezier(.22, 1, .36, 1), opacity 240ms ease;
+  transition-delay: 0ms, 220ms;
+}
+.mobile-landing .m-header.show-create .m-header-bar {
+  grid-template-columns: 100px 128px 24px;
+}
+.mobile-landing .m-header.show-create .m-room-actions {
+  width: 128px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0ms, 220ms;
+}
+.mobile-landing .m-header.show-join .m-header-bar {
+  grid-template-columns: 100px 208px 24px;
+}
+.mobile-landing .m-header.show-join .m-room-actions {
+  width: 208px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0ms, 220ms;
+}
+.mobile-landing .m-room-action {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  padding: 0 9px;
+  border-radius: 999px;
+  font: 700 11.5px/1 var(--font-body);
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: none;
+  transition: opacity 240ms ease, background-color 220ms ease;
+  transition-delay: 0ms, 0ms;
+}
+.mobile-landing .m-room-action--join {
+  order: 1;
+  width: 90px;
+  border: 1px solid rgb(255 255 255 / 13%);
+  background: rgb(255 255 255 / 4%);
+  color: #f8f7f5;
+}
+.mobile-landing .m-room-action--create {
+  order: 2;
+  width: 112px;
+  border: 1px solid rgb(255 255 255 / 9%);
+  background: var(--crimson);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 3px 12px rgb(255 25 65 / 13%);
+}
+.mobile-landing .m-room-action--create svg {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.mobile-landing .m-header.show-create .m-room-action--create,
+.mobile-landing .m-header.show-join .m-room-action--join,
+.mobile-landing .m-header.show-join .m-room-action--create {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 220ms, 0ms;
+}
+.mobile-landing .m-header.show-create .m-room-action--join {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: none;
+}
+.mobile-landing .m-header.show-join .m-room-action--join {
+  flex-basis: 90px;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 220ms, 0ms;
+}
+.mobile-landing .m-header.show-join .m-room-action--create {
+  flex-basis: 112px;
+}
+.mobile-landing .m-burger {
+  grid-column: 3;
+  display: inline-flex;
+  width: 26px;
+  min-width: 0;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  align-self: center;
+  margin: 0;
+  transform: translateY(-1px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  cursor: pointer;
+}
+.mobile-landing .m-burger svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+  transform: rotate(0deg);
+  transform-origin: center;
+  transition: transform 360ms cubic-bezier(.22, 1, .36, 1);
+}
+.mobile-landing .m-burger[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+/* Keep the chevron centered in its fixed grid column in every navbar state. */
+.mobile-landing .m-header.show-create .m-burger,
+.mobile-landing .m-header.show-join .m-burger {
+  transform: translate(3px, -1px);
+}
+
+.mobile-landing .m-header.is-menu-open .m-room-actions {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 390px) {
+  .mobile-landing .m-header { width: 148px; }
+  .mobile-landing .m-header.show-create { width: 268px; }
+  .mobile-landing .m-header.show-join { width: min(362px, calc(100vw - 12px)); }
+  .mobile-landing .m-header.is-menu-open,
+  .mobile-landing .m-header.is-menu-open.show-create,
+  .mobile-landing .m-header.is-menu-open.show-join { width: 156px; }
+  .mobile-landing .m-header-bar { grid-template-columns: 96px 0px 22px; gap: 3px; padding: 0 12px 0 9px; }
+  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 96px 118px 22px; }
+  .mobile-landing .m-header.show-join .m-header-bar { grid-template-columns: 96px 208px 22px; }
+  .mobile-landing .m-brand { width: 96px; gap: 6px; font-size: 14px; }
+  .mobile-landing .m-brand img { flex-basis: 23px; width: 23px; height: 23px; }
+  .mobile-landing .m-header.show-create .m-room-actions { width: 118px; }
+  .mobile-landing .m-header.show-join .m-room-actions { width: 208px; }
+  .mobile-landing .m-room-action { height: 30px; min-height: 30px; font-size: 10.5px; }
+  .mobile-landing .m-room-action--join { width: 74px; }
+  .mobile-landing .m-room-action--create { width: 104px; }
+  .mobile-landing .m-header.show-join .m-room-action--join { flex-basis: 90px; }
+  .mobile-landing .m-header.show-join .m-room-action--create { flex-basis: 104px; }
+  .mobile-landing .m-burger { width: 24px; }
+  .mobile-landing .m-header.show-create .m-burger,
+  .mobile-landing .m-header.show-join .m-burger { transform: translate(3px, -1px); }
+}
+@media (max-width: 340px) {
+  .mobile-landing .m-header { width: 136px; }
+  .mobile-landing .m-header.show-create { width: 248px; }
+  .mobile-landing .m-header.show-join { width: min(324px, calc(100vw - 10px)); }
+  .mobile-landing .m-header.is-menu-open,
+  .mobile-landing .m-header.is-menu-open.show-create,
+  .mobile-landing .m-header.is-menu-open.show-join { width: 144px; }
+  .mobile-landing .m-header-bar { grid-template-columns: 88px 0px 20px; gap: 3px; padding: 0 11px 0 8px; }
+  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 88px 108px 20px; }
+  .mobile-landing .m-header.show-join .m-header-bar { grid-template-columns: 88px 184px 20px; }
+  .mobile-landing .m-brand { width: 88px; gap: 5px; font-size: 12px; letter-spacing: .1em; }
+  .mobile-landing .m-brand img { flex-basis: 22px; width: 22px; height: 22px; }
+  .mobile-landing .m-header.show-create .m-room-actions { width: 108px; }
+  .mobile-landing .m-header.show-join .m-room-actions { width: 184px; }
+  .mobile-landing .m-room-action { font-size: 9.5px; padding-inline: 6px; }
+  .mobile-landing .m-room-action--join { width: 70px; }
+  .mobile-landing .m-room-action--create { width: 102px; }
+  .mobile-landing .m-header.show-join .m-room-action--join { flex-basis: 76px; }
+  .mobile-landing .m-header.show-join .m-room-action--create { flex-basis: 102px; }
+  .mobile-landing .m-burger { width: 22px; }
+  .mobile-landing .m-header.show-create .m-burger,
+  .mobile-landing .m-header.show-join .m-burger { transform: translate(3px, -1px); }
+}
+
+/* 3. MENU — short dropdown, never a full-screen takeover ----------------- */
+
+.mobile-landing .m-menu {
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 59;
+  width: min(320px, calc(100vw - 28px));
+  max-height: 0;
+  padding: 0 15px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: rgb(9 10 13 / 94%);
+  box-shadow: 0 16px 44px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 7%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  backdrop-filter: blur(24px) saturate(1.3);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -7px);
+  transition:
+    max-height 420ms var(--ease-out),
+    padding 420ms var(--ease-out),
+    opacity 220ms ease,
+    transform 420ms var(--ease-out),
+    border-color 220ms ease,
+    visibility 0s linear 420ms;
+}
+
+.mobile-landing .m-menu[data-open='true'] {
+  max-height: 260px;
+  padding: 8px 15px 10px;
+  border-color: rgb(255 255 255 / 12%);
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+
+.mobile-landing .m-menu-links {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-landing .m-menu-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 43px;
+  padding: 0 2px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  color: #f6f4f1;
+  font: 550 14px/1 var(--font-body);
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.mobile-landing .m-menu-links a svg {
+  color: rgb(246 244 241 / 45%);
+}
+
+.mobile-landing .m-menu-auth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 42px;
+  padding-top: 3px;
+}
+
+.mobile-landing .m-menu-auth button {
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: rgb(246 244 241 / 82%);
+  font: 600 12px/1 var(--font-body);
+  cursor: pointer;
+}
+
+.mobile-landing .m-menu-auth span {
+  width: 1px;
+  height: 14px;
+  background: rgb(255 255 255 / 18%);
+}
+
+.mobile-landing .m-menu-item {
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 220ms ease, transform 300ms var(--ease-out);
+}
+
+.mobile-landing .m-menu[data-open='true'] .m-menu-item {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--i, 0) * 35ms + 70ms);
+}
+
+.mobile-landing :is(.m-brand, .m-burger, .m-room-action, .m-menu-auth button):focus-visible {
+  outline: 2px solid rgb(255 255 255 / 75%);
+  outline-offset: 3px;
+}
+
+/* 4. PHONE LAYOUT -------------------------------------------------------- */
+
+@media (max-width: 767px) {
+
+  .mobile-landing .content-width {
+
+    width: calc(100% - 36px);
+
+  }
+
+  /* Hero */
+
+  .mobile-landing .l-hero {
+
+    min-height: 88svh;
+
+    padding: 104px 18px 76px;
+
+  }
+
+  .mobile-landing .l-hero-bg img {
+
+    object-position: 50% 45%;
+
+  }
+
+  /* Three restrained glass feature pills, floating below the fixed navbar. */
+  .mobile-landing .l-feature-orbit {
+    position: relative;
+    top: auto;
+    left: auto;
+    translate: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 12px;
+    width: 100%;
+    margin: 2px auto 38px;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .mobile-landing .l-orbit-pill {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 11px;
+    border: 1px solid rgb(255 255 255 / 16%);
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgb(32 25 27 / 76%), rgb(9 9 10 / 72%));
+    color: rgb(255 255 255 / 92%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 5px 18px rgb(0 0 0 / 20%);
+    -webkit-backdrop-filter: blur(16px) saturate(130%);
+    backdrop-filter: blur(16px) saturate(130%);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: .01em;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .mobile-landing .l-orbit-pill svg {
+    flex: 0 0 auto;
+    color: #ff526a;
+  }
+
+  .mobile-landing .l-orbit-one {
+    animation: mobile-inflix-float-one 7.5s ease-in-out infinite;
+  }
+
+  .mobile-landing .l-orbit-two {
+    animation: mobile-inflix-float-two 8.2s ease-in-out infinite;
+  }
+
+  .mobile-landing .l-orbit-three {
+    animation: mobile-inflix-float-three 7.8s ease-in-out infinite;
+  }
+
+  .mobile-landing .l-hero-in {
+
+    width: 100%;
+
+    max-width: 520px;
+
+  }
+
+  .mobile-landing .l-h1 {
+    width: 100%;
+    max-width: 100%;
+    margin-inline: auto;
+    font-size: clamp(34px, 8.8vw, 54px);
+    line-height: 0.96;
+    letter-spacing: -0.078em;
+    text-align: center;
+  }
+
+  /* Keep each animated headline phrase on its intended line. */
+  .mobile-landing .l-h1 .l-line {
+    display: block;
+    width: 100%;
+    white-space: nowrap;
+  }
+
+  .mobile-landing .l-sub {
+    display: block;
+    width: 100%;
+    max-width: 30em;
+    margin: 18px auto 24px;
+    color: rgb(235 232 232 / 78%);
+    font-size: clamp(14px, 3.8vw, 16px);
+    line-height: 1.55;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .mobile-landing .l-hero .l-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    width: min(100%, 320px);
+    margin-inline: auto;
+  }
+
+  .mobile-landing .l-hero .l-btn {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+
+  .mobile-landing .l-hero-chip {
+
+    left: 50%;
+
+    bottom: 24px;
+
+    width: max-content;
+
+    max-width: calc(100% - 36px);
+
+    translate: -50% 0;
+
+    text-align: center;
+
+    font-size: 10px;
+
+  }
+
+  /* Manifesto */
+
+  .mobile-landing .l-manifesto {
+
+    min-height: auto;
+
+    padding: 64px 0 52px;
+
+  }
+
+  .mobile-landing .l-statement {
+
+    font-size: clamp(34px, 9vw, 52px);
+
+    line-height: 1.08;
+
+  }
+
+  /* How it works. The section is already inset by content-width, so nothing inside it is
+
+     inset a second time. */
+
+  .mobile-landing .l-steps {
+
+    padding: 54px 0;
+
+  }
+
+  .mobile-landing .l-s {
+
+    grid-template-columns: 54px minmax(0, 1fr);
+
+    gap: 14px;
+
+    padding: 19px 0;
+
+  }
+
+  .mobile-landing .l-s-n {
+
+    font-size: 42px;
+
+  }
+
+  .mobile-landing .l-s-t h3 {
+
+    font-size: 21px;
+
+  }
+
+  .mobile-landing .l-s-t p,
+
+  .mobile-landing .l-lede {
+
+    font-size: 14px;
+
+    line-height: 1.7;
+
+  }
+
+  /* In sync and moments */
+
+  .mobile-landing .l-sync {
+
+    padding: 82px 0;
+
+  }
+
+  .mobile-landing .l-moments {
+
+    padding: 80px 0;
+
+  }
+
+  /* Together */
+
+  .mobile-landing .l-together {
+
+    min-height: 620px;
+
+    padding: 75px 18px;
+
+  }
+
+  .mobile-landing .l-together-in {
+
+    width: 100%;
+
+  }
+
+  /* Community */
+
+  .mobile-landing .l-community {
+
+    width: calc(100% - 36px);
+
+    padding: 65px 0;
+
+    flex-direction: column;
+
+    align-items: flex-start;
+
+    gap: 22px;
+
+  }
+
+  .mobile-landing .l-community-copy h2 {
+
+    font-size: 28px;
+
+  }
+
+  .mobile-landing .l-community-copy p {
+
+    font-size: 14px;
+
+  }
+
+  /* Finale and footer */
+
+  .mobile-landing .l-finale {
+
+    height: auto;
+
+    min-height: 680px;
+
+    max-height: none;
+
+  }
+
+  .mobile-landing .l-finale-in {
+
+    width: calc(100% - 36px);
+
+    padding: 100px 0 80px;
+
+  }
+
+  .mobile-landing .l-finale-h {
+
+    font-size: clamp(42px, 11vw, 64px);
+
+    line-height: 1;
+
+  }
+
+  .mobile-landing .l-finale-p {
+
+    font-size: 14px;
+
+    line-height: 1.7;
+
+    text-wrap: pretty;
+
+  }
+
+  .mobile-landing .l-finale-footer {
+
+    padding: 34px 18px 22px;
+
+  }
+
+  .mobile-landing .l-finale-footer-main {
+
+    grid-template-columns: 1fr;
+
+    gap: 34px;
+
+  }
+
+  /* The four link groups sit in two even columns. */
+
+  .mobile-landing .l-finale-links {
+
+    display: grid;
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    gap: 30px 20px;
+
+  }
+
+  .mobile-landing .l-finale-stores {
+
+    flex-wrap: wrap;
+
+  }
+
+  .mobile-landing .l-finale-footer-bottom {
+
+    margin-top: 28px;
+
+  }
+
+}
+
+/* 5. REDUCED MOTION ------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .mobile-landing .m-header,
+
+  .mobile-landing .m-room-actions,
+
+  .mobile-landing .m-room-action,
+
+  .mobile-landing .m-menu,
+
+  .mobile-landing .m-menu-item,
+
+  .mobile-landing .m-burger span,
+
+  .mobile-landing .m-toast {
+
+    animation: none !important;
+
+    transition: none !important;
+
+  }
+
+}
+
+
+@keyframes mobile-inflix-float-one {
+  0%, 100% { transform: translate3d(0, 4px, 0) rotate(-7deg); }
+  50% { transform: translate3d(0, -2px, 0) rotate(-5deg); }
+}
+
+@keyframes mobile-inflix-float-two {
+  0%, 100% { transform: translate3d(0, -1px, 0) rotate(6deg); }
+  50% { transform: translate3d(0, 5px, 0) rotate(8deg); }
+}
+
+@keyframes mobile-inflix-float-three {
+  0%, 100% { transform: translate3d(0, 3px, 0) rotate(-4deg); }
+  50% { transform: translate3d(0, -3px, 0) rotate(-6deg); }
+}
+
+
+/* Account actions: two independent, understated glass pills. */
+.mobile-landing .m-menu-auth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 0 2px;
+}
+
+.mobile-landing .m-menu-auth .m-menu-auth__pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 86px;
+  min-height: 34px;
+  padding: 0 17px;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 4%);
+  color: rgb(248 247 245 / 88%);
+  font: 600 12px/1 var(--font-body);
+  letter-spacing: 0;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  cursor: pointer;
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    color 220ms ease,
+    transform 220ms ease;
+}
+
+.mobile-landing .m-menu-auth .m-menu-auth__login:hover {
+  background: rgb(255 255 255 / 7%);
+  border-color: rgb(255 255 255 / 18%);
+  color: #fff;
+}
+
+.mobile-landing .m-menu-auth .m-menu-auth__signup {
+  border-color: rgb(255 255 255 / 10%);
+  background: linear-gradient(135deg, rgb(255 255 255 / 8%), rgb(255 255 255 / 4%));
+  color: #fff;
+}
+
+.mobile-landing .m-menu-auth .m-menu-auth__signup:hover {
+  border-color: rgb(255 65 91 / 38%);
+  background: rgb(255 65 91 / 10%);
+}
+
+.mobile-landing .m-menu-auth .m-menu-auth__pill:active {
+  transform: scale(.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-landing .m-menu-auth .m-menu-auth__pill {
+    transition: none;
+  }
+}

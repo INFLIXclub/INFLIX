@@ -2993,3 +2993,496 @@
   }
 }
 
+
+/* Account profile control */
+.room-account-button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex: 0 0 36px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  overflow: hidden;
+  background: #222;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.room-account-button img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.room-account-button span,
+.account-menu-profile > span {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #e92343;
+  color: white;
+  font-weight: 600;
+}
+
+/* Account dropdown */
+.account-menu {
+  position: fixed;
+  z-index: 10000;
+  top: 82px;
+  right: max(16px, calc((100vw - 1100px) / 2));
+  width: 270px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: #151518;
+  color: #f5f3f2;
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.5);
+}
+
+.account-menu-profile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 8px 13px;
+  min-width: 0;
+}
+
+.account-menu-profile img,
+.account-menu-profile > span {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.account-menu-profile > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.account-menu-profile strong,
+.account-menu-profile small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-profile strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-menu-profile small {
+  color: #92929b;
+  font-size: 11px;
+}
+
+.account-menu-divider {
+  height: 1px;
+  margin: 3px 0 7px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.account-menu > button {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e8e6e6;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-menu > button:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.account-menu > .account-menu-logout {
+  color: #f16b7e;
+}
+
+.account-menu-error {
+  margin: 8px 7px 4px;
+  color: #ff7184;
+  font-size: 12px;
+}
+
+/* Change name dialog */
+.account-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(9px);
+}
+
+.account-dialog {
+  position: relative;
+  width: min(100%, 390px);
+  padding: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 19px;
+  background: #141416;
+  color: #f5f3f2;
+}
+
+.account-dialog-close {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #999;
+  cursor: pointer;
+}
+
+.account-dialog-eyebrow {
+  color: #e92343;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.account-dialog h2 {
+  margin: 12px 0 7px;
+  font-size: 23px;
+  letter-spacing: -0.04em;
+}
+
+.account-dialog > p {
+  margin: 0 0 22px;
+  color: #9999a2;
+  font-size: 13px;
+}
+
+.account-dialog input {
+  width: 100%;
+  height: 47px;
+  padding: 0 14px;
+  border: 1px solid #34343b;
+  border-radius: 11px;
+  outline: none;
+  background: #09090b;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+
+.account-dialog input:focus,
+.account-dialog input:focus-visible,
+.account-dialog input:active {
+  border-color: rgb(255 255 255 / 22%) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.account-dialog-save {
+  width: 100%;
+  height: 46px;
+  margin-top: 17px;
+  border: 0;
+  border-radius: 999px;
+  background: #e92343;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-dialog-save:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+
+/* Account surfaces — restrained, low-contrast glass.
+   Deliberately scoped: no room, navbar, player, dock, or panel dimensions/colors change. */
+.account-menu {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 29, 33, 0.96),
+    rgba(16, 17, 20, 0.97)
+  );
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  -webkit-backdrop-filter: blur(22px) saturate(115%);
+  backdrop-filter: blur(22px) saturate(115%);
+}
+
+.account-menu > button {
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.account-menu > button:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.account-dialog-backdrop {
+  background: rgba(0, 0, 0, 0.76);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.account-dialog,
+.account-logout-dialog {
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  background: linear-gradient(
+    145deg,
+    rgba(27, 28, 32, 0.98),
+    rgba(15, 16, 19, 0.99)
+  );
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  -webkit-backdrop-filter: blur(22px) saturate(115%);
+  backdrop-filter: blur(22px) saturate(115%);
+}
+.account-logout-dialog {
+  border: 0;
+}
+/* Logout confirmation — same understated pill treatment as the reference. */
+.account-logout-dialog {
+  position: relative;
+  width: min(100%, 498px);
+  padding: 30px 32px 28px;
+  border-radius: 22px;
+  color: #f5f3f2;
+}
+
+.account-logout-dialog h2 {
+  margin: 0 38px 8px 0;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+
+.account-logout-dialog > p {
+  max-width: 390px;
+  margin: 0;
+  color: #a5a4ac;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.account-logout-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.account-logout-actions > button {
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.account-logout-cancel {
+  flex: 1 1 0;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.018);
+  color: #dedde0;
+}
+
+.account-logout-cancel:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.account-logout-confirm {
+  flex: 1 1 0;
+  border: 1px solid rgba(233, 35, 67, 0.9);
+  background: #e92343;
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(233, 35, 67, 0.18);
+}
+
+.account-logout-confirm:hover:not(:disabled) {
+  background: #f02a4a;
+}
+
+.account-logout-actions > button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+  .account-logout-dialog {
+    padding: 26px 22px 22px;
+  }
+
+  .account-logout-actions {
+    gap: 9px;
+  }
+
+  .account-logout-actions > button {
+    padding-inline: 12px;
+    font-size: 12px;
+  }
+}
+
+/* Account actions — match the existing neutral room controls */
+.account-menu > button {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e8e6e6;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.account-menu > button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 6%);
+  color: #fff;
+}
+
+.account-menu > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.account-menu > .account-menu-logout {
+  color: #a1a1aa;
+}
+
+.account-menu > button + button {
+  margin-top: 3px;
+}
+
+/* Save changes — use the existing room primary-button treatment */
+.account-dialog-save {
+  border: 0;
+  border-radius: 999px;
+  background: var(--crimson);
+  color: #fff;
+  box-shadow: none;
+}
+
+.account-dialog-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--crimson) 78%, #fff);
+  box-shadow: none;
+}
+
+
+/* INFLIX account surfaces — clean, borderless finish */
+
+/* Profile icon dropdown */
+.account-menu {
+  border: 0;
+  background: linear-gradient(
+    145deg,
+    #191a1e 0%,
+    #111215 100%
+  );
+  box-shadow: 0 18px 55px rgb(0 0 0 / 45%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Change your name dialog */
+.account-dialog {
+  border: 0;
+  background: linear-gradient(
+    145deg,
+    #191a1e 0%,
+    #111215 100%
+  );
+  box-shadow: 0 18px 55px rgb(0 0 0 / 45%);
+}
+
+/* Save changes — same crimson treatment as Leave room */
+.account-dialog-save {
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    105deg,
+    #ff3150 0%,
+    #f51f43 58%,
+    #eb1d3e 100%
+  );
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 0 12px rgb(255 35 68 / 22%),
+    0 5px 18px rgb(255 25 58 / 28%),
+    0 10px 28px rgb(0 0 0 / 24%);
+}
+
+/* Keep dropdown actions understated */
+.account-menu > button {
+  border: 0;
+  box-shadow: none;
+}
+
+
+/* Account name field: neutral focus, no crimson border or glow. */
+.account-dialog input:focus,
+.account-dialog input:not([type='range']):focus-visible {
+  border-color: rgb(255 255 255 / 22%) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+
+/* FINAL ACCOUNT NAME FIELD FOCUS OVERRIDE
+   Keep focus to a subtle gray border; never show the crimson focus ring. */
+html body .account-dialog input,
+html body .account-dialog input:focus,
+html body .account-dialog input:focus-visible,
+html body .account-dialog input:active,
+html body .account-dialog input:-webkit-autofill,
+html body .account-dialog input:-webkit-autofill:hover,
+html body .account-dialog input:-webkit-autofill:focus {
+  border: 1px solid rgb(255 255 255 / 20%) !important;
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-text-fill-color: #fff !important;
+  caret-color: #fff !important;
+}

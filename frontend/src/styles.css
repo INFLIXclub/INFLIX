@@ -531,163 +531,233 @@ svg {
   gap: 12px;
 }
 
-/* Floating navigation. Three stages, driven by the classes below:
-   brand only  →  .is-pill (glass capsule)  →  .is-join (Create appears)
-   →  .is-create (Join appears). Buttons are collapsed to zero width until
-   their stage, so the capsule always hugs exactly what is visible. */
+
+
+/* ==========================================================================
+   INFLIX — Compact floating glass navbar
+   Fixed compact width, tight spacing, progressive room actions
+   ========================================================================== */
+
 .l-capsule {
+  box-sizing: border-box;
   position: fixed;
-  top: 16px;
+  top: 12px;
   left: 50%;
   z-index: var(--z-dock);
+
+  width: min(660px, calc(100% - 40px));
+  height: 46px;
+  padding: 0 20px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: var(--r-pill);
+
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.065),
+    rgb(255 255 255 / 0.02)
+  );
+
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 8px 28px rgb(0 0 0 / 0.35),
+    0 0 22px rgb(229 31 61 / 0.035);
+
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+
+  translate: -50% 0;
+  animation: l-drop 1s var(--ease-out) 1s both;
+
+  transition:
+    background 700ms ease,
+    border-color 700ms ease,
+    box-shadow 700ms ease;
+}
+
+/* Left: wordmark */
+
+.l-nav-brand {
+  flex: 0 0 auto;
+  justify-self: auto;
+  padding: 5px 0;
+
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  line-height: 1;
+  white-space: nowrap;
+
+  transition: opacity 250ms ease;
+}
+
+.l-nav-brand:hover {
+  opacity: 0.75;
+}
+
+/* Center: room actions */
+
+.l-nav-actions {
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  translate: -50% 0;
-  animation: l-drop 1s var(--ease-out) 1s both;
-  transition:
-    padding 900ms var(--ease-soft),
-    gap 900ms var(--ease-soft),
-    background 900ms ease,
-    border-color 900ms ease,
-    box-shadow 900ms ease,
-    backdrop-filter 900ms ease;
+  gap: 8px;
+  min-width: 0;
 }
-.l-capsule .brand {
+
+.l-nav-actions .button {
+  box-sizing: border-box;
   flex-shrink: 0;
-  margin: 0 -0.3em 0 0; /* hands the trailing letter-spacing back so the mark sits optically centred */
-  font-size: 15px;
-  letter-spacing: 0.3em;
-  white-space: nowrap;
-  transition: margin 800ms var(--ease-soft);
-}
-
-
-/* Mobile: INFLIX wordmark → app icon transformation */
-@media (max-width: 700px) {
-  .l-capsule .brand {
-    gap: 0;
-  }
-
-  /* Initial state: show wordmark, hide app icon */
-  .l-capsule .brand-mark {
-    width: 0;
-    height: 27px;
-    flex: 0 0 0;
-    overflow: hidden;
-    opacity: 0;
-    transform: scale(0.72);
-    transform-origin: center;
-    transition:
-      width 760ms var(--ease-soft),
-      flex-basis 760ms var(--ease-soft),
-      opacity 420ms ease,
-      transform 760ms var(--ease-soft);
-  }
-
-  .l-capsule .brand-wordmark {
-    display: inline-block;
-    max-width: 110px;
-    overflow: hidden;
-    white-space: nowrap;
-    opacity: 1;
-    transform: translateY(0);
-    transition:
-      max-width 760ms var(--ease-soft),
-      opacity 420ms ease,
-      transform 760ms var(--ease-soft);
-  }
-
-  /* Scrolled state: hide wordmark, reveal app icon */
-  .l-capsule.is-pill .brand-mark {
-    width: 27px;
-    flex-basis: 27px;
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  .l-capsule.is-pill .brand-wordmark {
-    max-width: 0;
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-}
-
-
-.l-capsule .button {
-  flex-shrink: 0;
-  min-height: 40px;
+  min-height: 32px;
   max-width: 0;
   padding: 0;
   margin: 0;
   border-width: 0;
+
+  font-size: 11px;
   opacity: 0;
   overflow: hidden;
   white-space: nowrap;
   pointer-events: none;
-  transform: translateY(7px) scale(0.94);
+
+  transform: translateY(5px) scale(0.97);
+
   transition:
-    max-width 1400ms var(--ease-out),
-    padding 1400ms var(--ease-out),
-    margin 1400ms var(--ease-out),
-    opacity 1000ms ease,
-    transform 1400ms var(--ease-out);
+    max-width 1000ms var(--ease-out),
+    padding 1000ms var(--ease-out),
+    opacity 700ms ease,
+    transform 1000ms var(--ease-out);
 }
 
-/* Stage 1: the glass capsule appears */
-.l-capsule.is-pill {
-  padding: 6px 18px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.045));
-  border-color: rgb(255 255 255 / 0.16);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
-    0 14px 45px -20px rgb(0 0 0 / 0.8);
-  backdrop-filter: blur(22px) saturate(1.5);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
-}
+/* Create appears first */
 
-/* Stage 2: "Create a room" appears first */
-.l-capsule.is-join {
-  gap: 8px;
-  padding-right: 6px;
-}
-.l-capsule.is-join .brand {
-  margin-right: 5px;
-}
-.l-capsule.is-join .button.primary {
-  max-width: 210px;
-  padding: 0 18px;
+.l-capsule.is-join .l-nav-create {
+  max-width: 145px;
+  padding: 0 17px;
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
 }
 
-/* Stage 3: "Join a room" appears */
-.l-capsule.is-create {
-  gap: 6px;
-}
-.l-capsule.is-create .button.secondary {
-  max-width: 160px;
-  padding: 0 18px;
+/* Join appears second */
+
+.l-capsule.is-create .l-nav-join {
+  max-width: 125px;
+  padding: 0 17px;
   border-width: 1px;
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.09));
+
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.12),
+    rgb(255 255 255 / 0.04)
+  );
+
   color: #fff;
-  border-color: rgb(255 255 255 / 0.27);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.28),
-    0 4px 16px rgb(0 0 0 / 0.15);
+  border-color: rgb(255 255 255 / 0.23);
+
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
+
+/* Right: account actions */
+
+.l-nav-auth {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  white-space: nowrap;
+}
+
+.l-nav-login {
+  padding: 6px 0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  transition: opacity 250ms ease;
+}
+
+.l-nav-login:hover {
+  opacity: 0.7;
+}
+
+.l-nav-signup {
+  min-width: 88px;
+  min-height: 32px;
+  padding-inline: 16px;
+  font-size: 12px;
+  border-radius: var(--r-pill);
+}
+
+/* Scrolled state */
+
+.l-capsule.is-pill {
+  border-color: rgb(255 255 255 / 0.24);
+}
+
+/* Mobile */
+
+@media (max-width: 700px) {
+  .l-capsule {
+    top: 10px;
+    width: calc(100% - 20px);
+    height: 44px;
+    padding: 0 12px;
+    gap: 10px;
+  }
+
+  .l-nav-brand {
+    font-size: 15px;
+    letter-spacing: 0.17em;
+  }
+
+  .l-nav-auth {
+    gap: 10px;
+  }
+
+  .l-nav-login {
+    font-size: 11px;
+  }
+
+  .l-nav-signup {
+    min-width: 68px;
+    min-height: 29px;
+    padding-inline: 10px;
+    font-size: 10px;
+  }
+
+  .l-nav-actions {
+    gap: 6px;
+  }
+
+  .l-nav-actions .button {
+    min-height: 29px;
+    font-size: 10px;
+  }
+
+  .l-capsule.is-join .l-nav-create {
+    max-width: 125px;
+    padding-inline: 12px;
+  }
+
+  .l-capsule.is-create .l-nav-join {
+    max-width: 105px;
+    padding-inline: 12px;
+  }
+}
+
+
 
 /* 1. Hero */
 .l-hero {
@@ -1849,7 +1919,7 @@ svg {
     padding-inline: 14px;
   }
   .l-hero {
-    padding: 120px 0 110px;
+    padding: 145px 0 110px;
   }
   .l-hero .l-pill {
     margin-bottom: 24px;
@@ -3366,7 +3436,7 @@ input[type='file']::file-selector-button {
   border: 0;
   padding: 4px 0;
   font-family: var(--font-body);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.44em;
   text-transform: uppercase;
@@ -3376,47 +3446,54 @@ input[type='file']::file-selector-button {
   cursor: pointer;
   transition: color var(--t-fast);
 }
+
 .entry-mark:hover {
   color: #fff;
 }
 
-/* Mode switcher: an understated text control — the current page in ink, the
-   other a quiet step behind. A fixed-width box, so Create and Join occupy
-   exactly the same centred geometry; the words only trade places inside it. */
+/* Create / Join navigation */
 .entry-switch {
-  width: 180px;
-  margin: 28px 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  font-size: 17.5px;
-  letter-spacing: 0.01em;
+  gap: 12px;
+  margin: 28px 0 0;
 }
+
 .entry-switch span[aria-current] {
+  display: block;
   padding: 4px 0;
+  font-size: 18px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
 }
+
 .entry-switch button {
-  background: none;
-  border: 0;
+  display: block;
+  width: auto;
   padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 18px;
   font-weight: 500;
   color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
   transition: color var(--t-fast);
 }
+
 .entry-switch button:hover {
   color: var(--ink);
 }
-.entry-switch button:focus-visible {
-  border-radius: 2px;
-}
+
 .entry-switch i {
+  display: block;
+  flex: 0 0 4px;
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.3);
+  background: rgb(255 255 255 / 0.38);
 }
 
 .entry-center {
@@ -3615,6 +3692,107 @@ input[type='file']::file-selector-button {
   font-size: 12px;
   color: rgb(241 239 236 / 0.55);
 }
+
+/* Compact entry layout — Create / Join */
+
+.entry {
+  --col: 352px;
+  --pill-h: 47px;
+  --pill-gap: 11px;
+}
+
+.entry-center {
+  padding: 0 24px 24px;
+}
+
+.entry-switch {
+  margin-top: 21px;
+  font-size: 16px;
+}
+
+.entry-stage {
+  margin-top: 25px;
+}
+
+.entry-title {
+  font-size: clamp(27px, 2.2vw, 31px);
+  margin-bottom: 8px;
+}
+
+.entry-sub {
+  font-size: 14px;
+  margin-bottom: 25px;
+}
+
+.entry .pill {
+  padding: 0 22px;
+}
+
+.entry-hint {
+  font-size: 11.5px;
+}
+
+.entry-cta {
+  min-height: 47px;
+  margin-top: 19px;
+  font-size: 14px;
+}
+
+.entry-home-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 23px auto 0;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+
+.entry-home-link:hover {
+  color: var(--ink);
+}
+
+.entry-home-link svg {
+  transition: translate var(--t-fast);
+}
+
+.entry-home-link:hover svg {
+  translate: -2px 0;
+}
+
+@media (max-width: 700px) {
+  .entry-center {
+    padding: 0 20px 30px;
+  }
+
+  .entry-switch {
+    margin-top: 20px;
+  }
+
+  .entry-stage {
+    margin-top: 24px;
+  }
+
+  .entry-title {
+    font-size: clamp(26px, 7vw, 29px);
+  }
+
+  .entry-sub {
+    margin-bottom: 23px;
+  }
+
+  .entry-home-link {
+    margin-top: 21px;
+  }
+}
+
+
 
 @keyframes e-rise {
   from {
@@ -4190,4 +4368,78 @@ input[type='file']::file-selector-button {
 
 .l-private .l-sw.on {
   background: #F04F5A;
+}
+
+
+/* Hero subtitle — exactly three lines on desktop */
+.landing .l-hero .l-sub {
+  width: max-content;
+  max-width: calc(100% - 48px);
+  max-width: 900px;
+  text-align: center;
+}
+
+.landing .l-hero .l-sub span {
+  display: block;
+  white-space: nowrap;
+}
+
+/* Allow natural wrapping on smaller screens */
+@media (max-width: 900px) {
+  .landing .l-hero .l-sub {
+    width: calc(100% - 40px);
+  }
+
+  .landing .l-hero .l-sub span {
+    white-space: normal;
+  }
+}
+
+/* Auth fields: keep keyboard/mouse focus quiet and neutral.
+   The global input focus rule must not add the crimson tint/glow to auth pills. */
+.entry .pill:focus-within {
+  border-color: rgb(255 255 255 / 22%) !important;
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 5.6%),
+    rgb(255 255 255 / 3%)
+  ) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 0 rgb(0 0 0 / 25%) !important;
+}
+
+.entry .pill input:not([type='range']):focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+
+/* FINAL AUTH FOCUS OVERRIDE
+   Auth fields use a quiet neutral focus state: thin gray border only.
+   No crimson outline, ring, glow, or tinted focus background. */
+html body .entry .pill,
+html body .entry .pill:focus,
+html body .entry .pill:focus-within,
+html body .entry .pill:has(input:focus),
+html body .entry .pill:has(input:focus-visible) {
+  border: 1px solid rgb(255 255 255 / 20%) !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: rgb(255 255 255 / 3%) !important;
+}
+
+html body .entry .pill input,
+html body .entry .pill input:focus,
+html body .entry .pill input:focus-visible,
+html body .entry .pill input:active,
+html body .entry .pill input:-webkit-autofill,
+html body .entry .pill input:-webkit-autofill:hover,
+html body .entry .pill input:-webkit-autofill:focus {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  -webkit-text-fill-color: var(--ink) !important;
+  caret-color: var(--ink) !important;
 }
