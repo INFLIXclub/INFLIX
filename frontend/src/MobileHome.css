@@ -1,28 +1,25 @@
-/* ---------- Page lock: no scroll, no scrollbar, no bounce ---------- */
+/* ---------- Page lock: hide every scrollbar while this screen is mounted ---------- */
 
 html.inflix-lock,
-body.inflix-lock,
-body.inflix-lock #root {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
+html.inflix-lock * {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
 html.inflix-lock::-webkit-scrollbar,
-body.inflix-lock::-webkit-scrollbar,
-body.inflix-lock #root::-webkit-scrollbar,
-.inflix-home::-webkit-scrollbar {
+html.inflix-lock *::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
   background: transparent;
+}
+
+html.inflix-lock,
+html.inflix-lock body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* ---------- Base ---------- */
@@ -66,7 +63,7 @@ body.inflix-lock #root::-webkit-scrollbar,
   scroll-behavior: auto !important;
 }
 
-/* Buttons and links stay tappable even with touch-action: none on the page */
+/* Buttons and links stay tappable */
 .inflix-home button,
 .inflix-home a {
   touch-action: manipulation;
@@ -143,7 +140,7 @@ body.inflix-lock #root::-webkit-scrollbar,
   margin-top: 12px;
 }
 
-/* Image stack: grows/shrinks to fit whatever height is left */
+/* Image stack: grows/shrinks to fit the remaining height */
 .inflix-home__visual {
   position: relative;
   flex: 1 1 0;

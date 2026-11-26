@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import './MobileHome.css';
 
@@ -15,19 +15,34 @@ const highlights = [
 ];
 
 export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomeProps) {
-  // Lock page scroll while this screen is mounted (removes the side scrollbar)
+  const rootRef = useRef<HTMLElement>(null);
+
+  // Lock this screen and every parent up to <html> so no scrollbar can appear
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add('inflix-lock');
-    document.body.classList.add('inflix-lock');
+    const saved: { el: HTMLElement; css: string }[] = [];
+    let el: HTMLElement | null = rootRef.current;
+
+    while (el) {
+      saved.push({ el, css: el.style.cssText });
+      el.style.overflow = 'hidden';
+      el.style.overscrollBehavior = 'none';
+      el.style.setProperty('scrollbar-width', 'none');
+      el = el.parentElement;
+    }
+
+    document.documentElement.classList.add('inflix-lock');
+    window.scrollTo(0, 0);
+
     return () => {
-      root.classList.remove('inflix-lock');
-      document.body.classList.remove('inflix-lock');
+      saved.reverse().forEach(({ el, css }) => {
+        el.style.cssText = css;
+      });
+      document.documentElement.classList.remove('inflix-lock');
     };
   }, []);
 
   return (
-    <main className="inflix-home">
+    <main className="inflix-home" ref={rootRef}>
       <div className="inflix-home__ambient" aria-hidden="true" />
 
       <div className="inflix-home__inner">
