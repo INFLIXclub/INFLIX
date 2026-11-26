@@ -9,11 +9,14 @@
   --inflix-text: #f7f5f5;
   --inflix-muted: #a5a3ab;
 
-  position: relative;
+  position: fixed;
+  inset: 0;
   isolation: isolate;
   width: 100%;
-  min-height: 100svh;
-  overflow-x: hidden;
+  height: 100svh;
+  min-height: 0;
+  overflow: hidden;
+
   color: var(--inflix-text);
   background:
     radial-gradient(
@@ -61,13 +64,19 @@
 .inflix-home__inner {
   display: flex;
   flex-direction: column;
+
   width: min(100%, 560px);
-  min-height: 100svh;
+  height: 100%;
+  min-height: 0;
+
   margin: 0 auto;
+
   padding:
     max(24px, env(safe-area-inset-top))
     28px
     max(18px, env(safe-area-inset-bottom));
+
+  overflow: hidden;
 }
 
 /* Header */
@@ -411,4 +420,21 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+/* Fixed mobile viewport — prevent page movement and scrollbar */
+
+html:has(.inflix-home),
+body:has(.inflix-home),
+#root:has(.inflix-home) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+.inflix-home {
+  overscroll-behavior: none;
+  touch-action: pan-x;
 }
