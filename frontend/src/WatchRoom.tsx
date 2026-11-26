@@ -71,11 +71,21 @@ function guessKind(link: string): 'video' | 'audio' {
   }
 }
 
+type AccountUser = {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string | null;
+};
+
 export default function WatchRoom({
   room,
   identity,
   connected,
   askLeave,
+  authUser,
+  onAccountLogout,
+  onAccountNameChange,
   onShare,
   onLeave,
   notify,
@@ -87,6 +97,9 @@ export default function WatchRoom({
   onShare: () => void;
   onLeave: () => Promise<void>;
   notify: (message: string) => void;
+  authUser: AccountUser | null;
+  onAccountLogout: () => Promise<void>;
+  onAccountNameChange: (name: string) => Promise<void>;
 }) {
   const isHost = room.hostId === identity.id;
   const canControl = connected && (isHost || room.everyoneControls);
@@ -118,6 +131,15 @@ export default function WatchRoom({
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const [adultOk, setAdultOk] = useState(false);
   const [showReactions, setShowReactions] = useState(false);
   const [speakers, setSpeakers] = useState(true);
@@ -304,6 +326,82 @@ export default function WatchRoom({
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuPos(null), []);
+  const closeAccountMenu = useCallback(
+  () => setAccountMenuOpen(false),
+  [],
+);
+
+useEffect(() => {
+  if (!accountMenuOpen) return;
+
+  const outside = (event: PointerEvent) => {
+    const target = event.target as Node;
+
+    if (
+      accountMenuRef.current?.contains(target) ||
+      accountButtonRef.current?.contains(target)
+    ) {
+      return;
+    }
+
+    closeAccountMenu();
+  };
+
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      closeAccountMenu();
+      accountButtonRef.current?.focus();
+    }
+  };
+
+  document.addEventListener('pointerdown', outside);
+  window.addEventListener('keydown', escape);
+
+  return () => {
+    document.removeEventListener('pointerdown', outside);
+    window.removeEventListener('keydown', escape);
+  };
+}, [accountMenuOpen, closeAccountMenu]);
+
+async function saveAccountName() {
+  const name = nameDraft.trim();
+
+  if (!name || accountBusy) return;
+
+  setAccountBusy(true);
+  setAccountError('');
+
+  try {
+    await onAccountNameChange(name);
+    setNameDialogOpen(false);
+    closeAccountMenu();
+  } catch (error) {
+    setAccountError(
+      error instanceof Error ? error.message : 'Could not update your name.',
+    );
+  } finally {
+    setAccountBusy(false);
+  }
+}
+
+async function handleAccountLogout() {
+  if (accountBusy) return;
+
+  setAccountBusy(true);
+  setAccountError('');
+
+  try {
+    await onAccountLogout();
+    closeAccountMenu();
+    setLogoutConfirmOpen(false);
+  } catch (error) {
+    setAccountError(
+      error instanceof Error ? error.message : 'Could not log out.',
+    );
+  } finally {
+    setAccountBusy(false);
+  }
+}
   const toggleMenu = () => {
     const rect = menuButton.current?.getBoundingClientRect();
     if (!rect) return;
@@ -590,6 +688,7 @@ export default function WatchRoom({
             <LogOut size={18} strokeWidth={1.75} />
           </button>
           {/* Small screens: the three actions above fold into this one menu. */}
+          
           <div className="header-more">
             <button
               ref={menuButton}
@@ -602,6 +701,34 @@ export default function WatchRoom({
               <MoreHorizontal size={20} strokeWidth={1.75} />
             </button>
           </div>
+          {authUser && (
+            <button
+              ref={accountButtonRef}
+              type="button"
+              className="room-account-button"
+              aria-label="Account menu"
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              onClick={() => {
+                setAccountMenuOpen((open) => !open);
+                setAccountError('');
+              }}
+            >
+              {authUser.avatarUrl ? (
+                <img
+                  src={authUser.avatarUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span>
+                  {(authUser.displayName || authUser.email)
+                    .charAt(0)
+                    .toUpperCase()}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </header>
       {!connected && (
@@ -1372,6 +1499,188 @@ export default function WatchRoom({
           </div>
         </Modal>
       )}
+
+      {accountMenuOpen && authUser &&
+  createPortal(
+    <div
+      className="account-menu"
+      role="menu"
+      ref={accountMenuRef}
+    >
+      <div className="account-menu-profile">
+        {authUser.avatarUrl ? (
+          <img
+            src={authUser.avatarUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <span>
+            {(authUser.displayName || authUser.email)
+              .charAt(0)
+              .toUpperCase()}
+          </span>
+        )}
+
+        <div>
+          <strong>{authUser.displayName || 'INFLIX user'}</strong>
+          <small>{authUser.email}</small>
+        </div>
+      </div>
+
+      <div className="account-menu-divider" />
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setNameDraft(authUser.displayName || '');
+          setAccountError('');
+          setNameDialogOpen(true);
+          closeAccountMenu();
+        }}
+      >
+        <User size={16} />
+        Change name
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        className="account-menu-logout"
+        disabled={accountBusy}
+        onClick={() => {
+          closeAccountMenu();
+          setAccountError('');
+          setLogoutConfirmOpen(true);
+        }}
+      >
+        <LogOut size={16} />
+        Log out
+      </button>
+
+      {accountError && (
+        <p className="account-menu-error">{accountError}</p>
+      )}
+    </div>,
+    document.body,
+  )}
+
+{nameDialogOpen &&
+  createPortal(
+    <div className="account-dialog-backdrop">
+      <form
+        className="account-dialog"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void saveAccountName();
+        }}
+      >
+        <button
+          type="button"
+          className="account-dialog-close"
+          aria-label="Close"
+          onClick={() => {
+            setNameDialogOpen(false);
+            setAccountError('');
+          }}
+        >
+          <X size={18} />
+        </button>
+
+        <span className="account-dialog-eyebrow">YOUR ACCOUNT</span>
+        <h2>Change your name</h2>
+        <p>This is how your account appears to you.</p>
+
+        <input
+          autoFocus
+          value={nameDraft}
+          onChange={(event) => setNameDraft(event.target.value)}
+          maxLength={40}
+          placeholder="Your name"
+          required
+        />
+
+        {accountError && (
+          <p className="account-menu-error">{accountError}</p>
+        )}
+
+        <button
+          type="submit"
+          className="account-dialog-save"
+          disabled={accountBusy || !nameDraft.trim()}
+        >
+          {accountBusy ? 'Saving…' : 'Save changes'}
+        </button>
+      </form>
+    </div>,
+    document.body,
+  )}
+
+      {logoutConfirmOpen &&
+        createPortal(
+          <div
+            className="account-dialog-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !accountBusy) {
+                setLogoutConfirmOpen(false);
+                setAccountError('');
+              }
+            }}
+          >
+            <section
+              className="account-logout-dialog"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="account-logout-title"
+              aria-describedby="account-logout-description"
+            >
+              <button
+                type="button"
+                className="account-dialog-close"
+                aria-label="Close"
+                onClick={() => {
+                  if (accountBusy) return;
+                  setLogoutConfirmOpen(false);
+                  setAccountError('');
+                }}
+              >
+                <X size={18} />
+              </button>
+              <h2 id="account-logout-title">Heading out?</h2>
+              <p id="account-logout-description">
+                You can come back with the same room link while the room is active.
+              </p>
+              {accountError && (
+                <p className="account-menu-error" role="alert">{accountError}</p>
+              )}
+              <div className="account-logout-actions">
+                <button
+                  type="button"
+                  className="account-logout-cancel"
+                  disabled={accountBusy}
+                  onClick={() => {
+                    setLogoutConfirmOpen(false);
+                    setAccountError('');
+                  }}
+                >
+                  Stay a little longer
+                </button>
+                <button
+                  type="button"
+                  className="account-logout-confirm"
+                  disabled={accountBusy}
+                  onClick={() => void handleAccountLogout()}
+                >
+                  {accountBusy ? 'Logging out…' : 'Log out'}
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
+
       {menuPos &&
         createPortal(
           <div

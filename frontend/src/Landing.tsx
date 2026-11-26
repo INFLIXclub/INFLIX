@@ -6,18 +6,21 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
 } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Instagram,
   Lock,
   Maximize2,
   Pause,
   Play,
   Plus,
+  Radio,
+  RefreshCw,
   Send,
+  UsersRound,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -235,26 +238,6 @@ function usePointerDepth(root: RefObject<HTMLElement | null>) {
   }, [root]);
 }
 
-/** Words that rise out of a mask, one after another (the hero headline). */
-function Words({ text, from = 0, tail }: { text: string; from?: number; tail?: ReactNode }) {
-  const words = text.split(' ');
-  return (
-    <>
-      {words.map((word, i) => (
-        <Fragment key={i}>
-          <span className="l-w">
-            <span className="l-wi" style={{ '--i': from + i } as CSSProperties}>
-              {word}
-              {i === words.length - 1 ? tail : null}
-            </span>
-          </span>
-          {i < words.length - 1 ? ' ' : null}
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
 /** Words that light up one by one as the section scrolls through (the manifesto). */
 function Lit({ text }: { text: string }) {
   const words = text.split(' ');
@@ -287,12 +270,92 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
 
 const delay = (n: number) => ({ '--d': n }) as CSSProperties;
 
+
+const HERO_HEADLINES = [
+  ['Watch together.', 'Anything. Anywhere.'],
+  ['Your World.', 'Your Entertainment.'],
+  ['Different Places.', 'Same Moment.'],
+  ['Watch More.', 'Together, Anywhere.'],
+  ['One Room.', 'Endless Moments.'],
+  ['Miles Apart.', 'Play Together.'],
+  ['Your People.', 'Your Moments.'],
+  ['One Place.', 'All Together.'],
+];
+
+
+function RotatingHeroHeadline() {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [phase, setPhase] = useState<'enter' | 'exit'>('enter');
+
+  useEffect(() => {
+    const exitTimer = window.setTimeout(() => {
+      setPhase('exit');
+}, 5100);
+
+const nextTimer = window.setTimeout(() => {
+  setActiveIndex((current) => (current + 1) % HERO_HEADLINES.length);
+  setPhase('enter');
+}, 5555);
+
+    return () => {
+      window.clearTimeout(exitTimer);
+      window.clearTimeout(nextTimer);
+    };
+  }, [activeIndex]);
+
+  const [firstLine, secondLine] = HERO_HEADLINES[activeIndex];
+
+  const renderLetters = (value: string, line: number) =>
+    Array.from(value).map((char, index) => {
+      const diagonalPosition = index + line * 4;
+
+      return (
+        <span
+          key={`${activeIndex}-${line}-${index}`}
+          className="l-letter"
+          style={{
+            '--letter-delay': `${diagonalPosition * 42}ms`,
+          } as React.CSSProperties}
+        >
+          {char === ' ' ? '\u00A0' : char}
+        </span>
+      );
+    });
+
+  return (
+    <h1
+      className={`l-h1 l-rotating-headline is-${phase}`}
+      aria-label={`${firstLine} ${secondLine}`}
+    >
+      <span className="l-line" aria-hidden="true">
+        {renderLetters(firstLine, 0)}
+      </span>
+      <span className="l-line" aria-hidden="true">
+        {renderLetters(secondLine, 1)}
+      </span>
+    </h1>
+  );
+}
+
+
+
+type LandingUser = {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string | null;
+};
+
 export default function Landing({
   onCreate,
   onJoin,
+  onSignIn,
+  user,
 }: {
   onCreate: () => void;
   onJoin: () => void;
+  onSignIn: () => void;
+  user: LandingUser | null;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -324,6 +387,66 @@ export default function Landing({
   }, []);
   useLandingMotion(root);
   usePointerDepth(root);
+
+  
+useEffect(() => {
+  const pills = document.querySelectorAll<HTMLElement>(
+    '.landing .l-feature-orbit .l-orbit-pill'
+  );
+
+  const cleanups: (() => void)[] = [];
+
+  pills.forEach((pill) => {
+    let baseRect: DOMRect;
+
+    const handleEnter = (e: PointerEvent) => {
+      baseRect = pill.getBoundingClientRect();
+      handleMove(e);
+    };
+
+    const handleMove = (e: PointerEvent) => {
+      if (!baseRect || e.pointerType === 'touch') return;
+
+      const x =
+        (e.clientX - (baseRect.left + baseRect.width / 2)) /
+        (baseRect.width / 2);
+
+      const y =
+        (e.clientY - (baseRect.top + baseRect.height / 2)) /
+        (baseRect.height / 2);
+
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+
+      pill.style.setProperty(
+        '--mag-x',
+        `${clamp(x) * 8}px`
+      );
+
+      pill.style.setProperty(
+        '--mag-y',
+        `${clamp(y) * 6}px`
+      );
+    };
+
+    const handleLeave = () => {
+      pill.style.setProperty('--mag-x', '0px');
+      pill.style.setProperty('--mag-y', '0px');
+    };
+
+    pill.addEventListener('pointerenter', handleEnter);
+    pill.addEventListener('pointermove', handleMove);
+    pill.addEventListener('pointerleave', handleLeave);
+
+    cleanups.push(() => {
+      pill.removeEventListener('pointerenter', handleEnter);
+      pill.removeEventListener('pointermove', handleMove);
+      pill.removeEventListener('pointerleave', handleLeave);
+    });
+  });
+
+  return () => cleanups.forEach((cleanup) => cleanup());
+}, []);
+
 
   // Progressive navbar scroll animation
   useEffect(() => {
@@ -372,47 +495,158 @@ export default function Landing({
         <i />
       </div>
 
-      {/* The only navigation: a floating glass capsule with the two actions. */}
+      {/* Floating glass navigation */}
       <header className="l-capsule">
-        <Brand onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
-        <button className="button secondary" onClick={onJoin}>
-          Join a room
+        <button
+          type="button"
+          className="l-nav-brand"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="INFLIX home"
+        >
+          INFLIX
         </button>
-        <button className="button primary" onClick={onCreate}>
-          Create a room <ArrowUpRight size={16} />
-        </button>
+
+        <nav className="l-nav-actions" aria-label="Room actions">
+          <button
+            type="button"
+            className="button secondary l-nav-join"
+            onClick={onJoin}
+          >
+            Join room
+          </button>
+
+          <button
+            type="button"
+            className="button primary l-nav-create"
+            onClick={onCreate}
+          >
+            Create room <ArrowUpRight size={20} />
+          </button>
+        </nav>
+
+<div className="l-nav-auth">
+  {user ? (
+    <button
+      type="button"
+      aria-label={`Signed in as ${user.displayName || user.email}`}
+      title={user.email}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexDirection: 'row-reverse',
+          gap: '10px',
+          padding: 0,
+          border: 'none',
+          background: 'transparent',
+          color: '#fff',
+          cursor: 'default',
+        }}
+    >
+      {user.avatarUrl ? (
+        <img
+          src={user.avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          style={{
+            width: '38px',
+            height: '38px',
+            borderRadius: '50%',
+            objectFit: 'cover',
+          }}
+        />
+      ) : (
+        <span
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '50%',
+            display: 'grid',
+            placeItems: 'center',
+            background: '#e92343',
+            color: '#fff',
+            fontWeight: 600,
+          }}
+        >
+          {(user.displayName || user.email).charAt(0).toUpperCase()}
+        </span>
+      )}
+
+      <span style={{ fontSize: '13px', fontWeight: 600 }}>
+        {user.displayName || user.email.split('@')[0]}
+      </span>
+    </button>
+  ) : (
+    <button
+      type="button"
+      className="button primary l-nav-signup"
+      onClick={onSignIn}
+    >
+      Sign up
+    </button>
+  )}
+</div>
       </header>
 
       <main>
-        {/* 1. Hero: a projector in the dark */}
-        <section className="l-hero" data-progress="exit" data-depth>
-          <div className="l-hero-bg" aria-hidden="true">
-            <img src="/images/cinema.jpg" alt="" />
-          </div>
-          <div className="l-hero-in">
-            <span className="l-pill l-glass">
-             A private theater for you and your people.
-            </span>
-            <h1 className="l-h1" aria-label="Different places. Same moment.">
-              <span className="l-line" aria-hidden="true">
-                <Words text="Different places." />
-              </span>
-              <span className="l-line" aria-hidden="true">
-                <Words text="Same moment." from={2} tail={<span className="l-dot"></span>} />
-              </span>
-            </h1>
-            <p className="l-sub">
-              Watch together. Listen together. Be together, in perfect sync, from anywhere in the
-              world.
-            </p>
-            <div className="l-actions">
-              <Actions onCreate={onCreate} onJoin={onJoin} />
-            </div>
-          </div>
-          <div className="l-hero-chip l-glass" aria-hidden="true">
-           No tickets. No distance. Just INFLIX.
-          </div>
-        </section>
+
+{/* 1. Hero */}
+<section className="l-hero" data-progress="exit" data-depth>
+  {/* Cinema background — only one */}
+  <div className="l-hero-bg" aria-hidden="true">
+    <img src="/images/cinema.jpg" alt="" />
+  </div>
+
+  {/* Four floating glass feature pills */}
+  <div className="l-feature-orbit" aria-label="INFLIX features">
+    <div className="l-orbit-pill l-orbit-one">
+      <Play size={13} strokeWidth={1.9} />
+      <span>Movies &amp; Shows</span>
+    </div>
+
+    <div className="l-orbit-pill l-orbit-two">
+      <Radio size={13} strokeWidth={1.9} />
+      <span>Live Streams</span>
+    </div>
+
+    <div className="l-orbit-pill l-orbit-three">
+      <UsersRound size={14} strokeWidth={1.9} />
+      <span>With Your People</span>
+    </div>
+
+    <div className="l-orbit-pill l-orbit-four">
+      <RefreshCw size={13} strokeWidth={1.9} />
+      <span>Perfect Sync</span>
+    </div>
+  </div>
+
+  {/* Main hero content */}
+  <div className="l-hero-in">
+    <RotatingHeroHeadline />
+
+    <p className="l-sub">
+      <span>
+        Bring your favourite movies, videos, live streams into one room.
+      </span>
+      {' '}
+      <span>
+        Watch together in perfect sync. Share a link and invite your people.
+      </span>
+      {' '}
+      <span>
+        No sign-up, no complicated setup - just press play.
+      </span>
+    </p>
+
+    <div className="l-actions">
+      <Actions onCreate={onCreate} onJoin={onJoin} />
+    </div>
+  </div>
+
+  <div className="l-hero-chip l-glass" aria-hidden="true">
+    No tickets. No distance. Just INFLIX.
+  </div>
+</section>
+
 
         {/* 2. The room, in layers */}
         <section className="l-showcase" data-progress aria-label="A look inside a room">
@@ -786,37 +1020,159 @@ export default function Landing({
           </div>
         </section>
 
-        {/* 10. The ending: one image, one message, one signature */}
-        <section className="l-finale" data-progress>
-          <div className="l-finale-bg" aria-hidden="true">
-            <img src="/images/music.jpg" alt="" loading="lazy" />
-          </div>
-          <div className="l-finale-in">
-            <span className="l-pill l-glass" data-reveal>
-              Tonight, together
-            </span>
-            <h2 className="l-finale-h">
-              <span data-reveal style={delay(0)}>
-                Your people.
-              </span>{' '}
-              <span data-reveal style={delay(1)}>
-                One room.
-              </span>{' '}
-              <span data-reveal style={delay(2)}>
-                Tonight.
-              </span>
-            </h2>
-            <p className="l-finale-p" data-reveal style={delay(3)}>
-              Open a room in seconds. No sign-up. No fuss. Just press play.
-            </p>
-            <div className="l-actions" data-reveal style={delay(4)}>
-              <Actions onCreate={onCreate} onJoin={onJoin} />
-            </div>
-          </div>
-          <div className="l-sign" aria-hidden="true">
-            INFLIX
-          </div>
-        </section>
+        
+{/* Community */}
+<section className="l-community" id="community" data-reveal>
+  <div className="l-community-copy">
+    <h2>Join the community</h2>
+    <p>
+      Chat with other users, get updates, and share feedback directly with the developer.
+    </p>
+
+    <div className="l-community-stats">
+      <div>
+        <strong>1,000+</strong>
+        <span>People in our community</span>
+      </div>
+      <div>
+        <strong>One place.</strong>
+        <span>To feel closer</span>
+      </div>
+    </div>
+  </div>
+
+  <a
+    className="l-community-link"
+    href="https://www.instagram.com/inflixclub/"
+    target="_blank"
+    rel="noopener noreferrer"
+  >
+    <Instagram size={19} />
+    <span>Follow on Instagram</span>
+    <ArrowUpRight size={17} />
+  </a>
+</section>
+
+
+
+
+{/* 11. The cinematic ending */}
+<section className="l-finale" data-progress>
+  <div className="l-finale-bg" aria-hidden="true">
+    <img src="/images/music.jpg" alt="" loading="lazy" />
+  </div>
+
+  <div className="l-finale-in">
+    <span className="l-pill l-glass" data-reveal>
+      Tonight, together
+    </span>
+
+    <h2 className="l-finale-h">
+      <span data-reveal style={delay(0)}>Your people.</span>{' '}
+      <span data-reveal style={delay(1)}>One room. Tonight.</span>
+    </h2>
+
+<p className="l-finale-p" data-reveal style={delay(3)}>
+  Create a room, share a link, and bring everyone together. Watch your favourite
+  <br />
+  movies, videos, and live streams in perfect sync, whether you're across the street or miles apart.
+  <br />
+  No sign-up, no complicated setup - just your people, one room, and chill.
+</p>
+  </div>
+</section>
+
+{/* 12. Footer — separate from the cinematic image */}
+<footer className="l-finale-footer">
+  <div className="l-finale-footer-inner">
+    <div className="l-finale-footer-main">
+
+      <div className="l-footer-brand">
+        <Brand />
+
+        <p>Watch together anything, anywhere, perfectly in sync.</p>
+        <p className="l-footer-tagline">
+        Good times. Great company. <span>Still Evolving.</span>
+      </p>
+
+
+
+<div className="l-finale-stores">
+  <a className="l-store-badge" href="#app-store">
+    <img
+      src="https://cdn.simpleicons.org/apple/FFFFFF"
+      alt=""
+      aria-hidden="true"
+    />
+    <span className="l-store-copy">
+      <small>Coming soon to the</small>
+      <strong>App Store</strong>
+    </span>
+  </a>
+
+  <a className="l-store-badge" href="#google-play">
+    <img
+      src="https://cdn.simpleicons.org/googleplay/FFFFFF"
+      alt=""
+      aria-hidden="true"
+    />
+    <span className="l-store-copy">
+      <small>Coming soon to</small>
+      <strong>Google Play</strong>
+    </span>
+  </a>
+</div>
+
+
+      </div>
+
+      <div className="l-finale-links">
+
+        <div className="l-footer-column">
+          <h3>Product</h3>
+          <a href="#how-it-works">How it works</a>
+          <a href="#made-for-you">Features</a>
+          <a href="#questions">FAQ</a>
+        </div>
+
+        <div className="l-footer-column">
+          <h3>Watch together</h3>
+          <a href="#questions">YouTube</a>
+          <a href="#questions">Netflix</a>
+          <a href="#questions">Disney+</a>
+          <a href="#questions">All platforms</a>
+        </div>
+
+        <div className="l-footer-column">
+          <h3>Community</h3>
+          <a href="#community">Join the community</a>
+          <a
+            href="https://www.instagram.com/inflixclub/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Instagram
+          </a>
+        </div>
+
+        <div className="l-footer-column">
+          <h3>Legal</h3>
+          <a href="#terms">Terms of Service</a>
+          <a href="#privacy">Privacy Policy</a>
+          <a href="#cookies">Cookie Policy</a>
+        </div>
+
+      </div>
+    </div>
+
+    <div className="l-finale-footer-bottom">
+      <span>© 2026 INFLIX. All rights reserved.</span>
+    </div>
+  </div>
+</footer>
+
+          
+
       </main>
 
       {demo && (
