@@ -1,12 +1,16 @@
-/* ---------- Page lock: hide every scrollbar while this screen is mounted ---------- */
+/* ---------- Page lock (class is set by useLockScroll: mobile + installed app only) ---------- */
 
 html.inflix-lock,
-html.inflix-lock body {
+html.inflix-lock body,
+html.inflix-lock #root {
   position: fixed !important;
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
   margin: 0 !important;
+  padding: 0 !important;
   overflow: hidden !important;
   overscroll-behavior: none !important;
   scrollbar-width: none !important;
@@ -15,22 +19,21 @@ html.inflix-lock body {
   -ms-overflow-style: none !important;
 }
 
-html.inflix-lock *,
-html.inflix-lock *::-webkit-scrollbar,
+html.inflix-lock {
+  color-scheme: dark;
+  background: #050506 !important;
+}
+
 html.inflix-lock::-webkit-scrollbar,
-html.inflix-lock body::-webkit-scrollbar {
-  scrollbar-width: none !important;
+html.inflix-lock body::-webkit-scrollbar,
+html.inflix-lock #root::-webkit-scrollbar,
+html.inflix-lock *::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
   height: 0 !important;
   background: transparent !important;
 }
 
-/* Don't let the dark color-scheme paint a gray scrollbar track */
-html.inflix-lock {
-  color-scheme: dark;
-  background: #050506;
-}
 /* ---------- Base ---------- */
 
 .inflix-home,
@@ -63,7 +66,7 @@ html.inflix-lock {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Keep everything motionless */
+/* Everything motionless */
 .inflix-home *,
 .inflix-home *::before,
 .inflix-home *::after {
@@ -72,7 +75,7 @@ html.inflix-lock {
   scroll-behavior: auto !important;
 }
 
-/* Buttons and links stay tappable */
+/* Taps still work */
 .inflix-home button,
 .inflix-home a {
   touch-action: manipulation;
@@ -154,7 +157,7 @@ html.inflix-lock {
   position: relative;
   flex: 1 1 0;
   width: min(100%, 390px);
-  min-height: 110px;
+  min-height: 90px;
   max-height: 230px;
   margin: 0 auto 18px;
   isolation: isolate;
@@ -391,7 +394,7 @@ html.inflix-lock {
 
   .inflix-home__header { min-height: 36px; }
   .inflix-home__hero { margin-top: 8px; }
-  .inflix-home__visual { min-height: 90px; margin-bottom: 12px; }
+  .inflix-home__visual { min-height: 80px; margin-bottom: 12px; }
   .inflix-home__eyebrow { margin-bottom: 8px; }
   .inflix-home__description { margin-top: 8px; font-size: 13px; }
   .inflix-home__highlights { margin-top: 8px; }

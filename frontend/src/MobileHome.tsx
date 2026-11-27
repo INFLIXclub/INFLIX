@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { useLockScroll } from './useLockScroll';
 import './MobileHome.css';
 
 type MobileHomeProps = {
@@ -15,35 +15,10 @@ const highlights = [
 ];
 
 export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomeProps) {
-  const rootRef = useRef<HTMLElement>(null);
-
-  // Lock this screen and every parent up to <html> so no scrollbar can appear
-useEffect(() => {
-  const saved: { el: HTMLElement; css: string }[] = [];
-  let el: HTMLElement | null = rootRef.current;
-
-  while (el) {
-    saved.push({ el, css: el.style.cssText });
-    el.style.setProperty('overflow', 'hidden', 'important');
-    el.style.setProperty('overscroll-behavior', 'none', 'important');
-    el.style.setProperty('scrollbar-width', 'none', 'important');
-    el.style.setProperty('scrollbar-gutter', 'auto', 'important');
-    el = el.parentElement;
-  }
-
-  document.documentElement.classList.add('inflix-lock');
-  window.scrollTo(0, 0);
-
-  return () => {
-    saved.reverse().forEach(({ el, css }) => {
-      el.style.cssText = css;
-    });
-    document.documentElement.classList.remove('inflix-lock');
-  };
-}, []);
+  useLockScroll(); // mobile + installed app only
 
   return (
-    <main className="inflix-home" ref={rootRef}>
+    <main className="inflix-home">
       <div className="inflix-home__ambient" aria-hidden="true" />
 
       <div className="inflix-home__inner">
