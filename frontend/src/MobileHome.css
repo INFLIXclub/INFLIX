@@ -1,27 +1,36 @@
 /* ---------- Page lock: hide every scrollbar while this screen is mounted ---------- */
 
 html.inflix-lock,
-html.inflix-lock * {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-html.inflix-lock::-webkit-scrollbar,
-html.inflix-lock *::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-  background: transparent;
-}
-
-html.inflix-lock,
 html.inflix-lock body {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+  scroll-behavior: auto !important;
+  -ms-overflow-style: none !important;
 }
 
+html.inflix-lock *,
+html.inflix-lock *::-webkit-scrollbar,
+html.inflix-lock::-webkit-scrollbar,
+html.inflix-lock body::-webkit-scrollbar {
+  scrollbar-width: none !important;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* Don't let the dark color-scheme paint a gray scrollbar track */
+html.inflix-lock {
+  color-scheme: dark;
+  background: #050506;
+}
 /* ---------- Base ---------- */
 
 .inflix-home,
