@@ -16,7 +16,7 @@ const highlights = [
 ];
 
 export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomeProps) {
-  useLockScroll(); // mobile + installed app only
+  useLockScroll(false); // TEMP: allow diagnostic testing in Chrome
   useEdgeDebug();
 
   return (
