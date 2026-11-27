@@ -1,7 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import { useLockScroll } from './useLockScroll';
 import './MobileHome.css';
-import { useEdgeDebug } from './useEdgeDebug';
 
 type MobileHomeProps = {
   onCreate: () => void;
@@ -16,8 +15,7 @@ const highlights = [
 ];
 
 export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomeProps) {
-  useLockScroll(false); // TEMP: allow diagnostic testing in Chrome
-  useEdgeDebug();
+  useLockScroll(); // mobile + installed app only
 
   return (
     <main className="inflix-home">

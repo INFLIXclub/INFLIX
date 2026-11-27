@@ -1138,8 +1138,7 @@ async function updateAccountName(name: string) {
 
             {isMobileLanding ? (
 
-              (isInstalledPWA ||
-               new URLSearchParams(window.location.search).get('debugMobileHome') === '1') ? (
+              isInstalledPWA ? (
 
                 <MobileHome
 
