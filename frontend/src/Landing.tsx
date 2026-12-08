@@ -663,17 +663,13 @@ useEffect(() => {
               <button
                 className="l-screen"
                 onClick={() => setDemo(true)}
-                aria-label="Play a preview of Sintel"
+                aria-label="Play a preview of INFLIX"
               >
                 <span className="l-frame">
-                  <video
-                    src="/videos/fightclubclip.mp4"
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
-                  />
+<img
+  src="/images/inflix.png"
+  alt="INFLIX watch party preview"
+/>
                 </span>
                 <span className="l-shade" />
                 <span className="l-top-bar">
@@ -1177,8 +1173,8 @@ useEffect(() => {
 
       {demo && (
         <Modal
-          title="A peek at movie night."
-          subtitle="Try Sintel, an open movie by the Blender Foundation."
+          title="Same screen. Different places. One vibe."
+          subtitle="Try Inflix. Watch together, vibe together. Movie nights hit different."
           onClose={() => {
             setDemo(false);
             setPlaying(false);
@@ -1189,13 +1185,13 @@ useEffect(() => {
         >
           <video
             ref={video}
-            src="/videos/fightclubclip.mp4"
+            src="/videos/inflixintro.mp4"
             muted={muted}
             playsInline
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onError={() => setDemoError(true)}
-            poster="/images/fightclubposter.jpg"
+            poster="/images/inflix.png"
           />
 
           <div className="demo-actions">

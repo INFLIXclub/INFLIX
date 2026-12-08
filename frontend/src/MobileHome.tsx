@@ -1,4 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
+import { useLockScroll } from './useLockScroll';
 import './MobileHome.css';
 
 type MobileHomeProps = {
@@ -14,6 +15,8 @@ const highlights = [
 ];
 
 export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomeProps) {
+  useLockScroll(); // mobile + installed app only
+
   return (
     <main className="inflix-home">
       <div className="inflix-home__ambient" aria-hidden="true" />
@@ -30,10 +33,10 @@ export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomePro
 
         <section className="inflix-home__hero" aria-labelledby="inflix-home-title">
           <div className="inflix-home__visual" aria-label="A preview of watching together">
-            <div className="inflix-home__screen inflix-home__screen--back inflix-home__screen--left">
+            <div className="inflix-home__screen inflix-home__screen--left">
               <img src="/images/music.jpg" alt="" />
             </div>
-            <div className="inflix-home__screen inflix-home__screen--back inflix-home__screen--right">
+            <div className="inflix-home__screen inflix-home__screen--right">
               <img src="/images/anime.jpg" alt="" />
             </div>
             <div className="inflix-home__screen inflix-home__screen--front">
@@ -61,15 +64,13 @@ export default function MobileHome({ onCreate, onJoin, onSignIn }: MobileHomePro
         </section>
 
         <section className="inflix-home__highlights" aria-label="Why INFLIX">
-            {highlights.map((item) => (
-                <article className="inflix-home__highlight" key={item.title}>
-                <div>
-                    <h2>{item.title}</h2>
-                    <p>{item.detail}</p>
-                </div>
-                </article>
-            ))}
-            </section>
+          {highlights.map((item) => (
+            <article className="inflix-home__highlight" key={item.title}>
+              <h2>{item.title}</h2>
+              <p>{item.detail}</p>
+            </article>
+          ))}
+        </section>
 
         <section className="inflix-home__actions" aria-label="Get started">
           <button className="inflix-home__primary" type="button" onClick={onCreate}>
