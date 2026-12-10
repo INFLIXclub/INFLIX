@@ -666,9 +666,15 @@ useEffect(() => {
                 aria-label="Play a preview of INFLIX"
               >
                 <span className="l-frame">
-<img
-  src="/images/inflix.png"
-  alt="INFLIX watch party preview"
+<video
+  src="/videos/inflixintro.mp4"
+  poster="/images/inflix.png"
+  autoPlay
+  muted
+  loop
+  playsInline
+  preload="auto"
+  aria-label="INFLIX watch party preview"
 />
                 </span>
                 <span className="l-shade" />
@@ -680,9 +686,6 @@ useEffect(() => {
                     </small>
                   </span>
                   <span className="l-code-chip">KR7 M2Q</span>
-                </span>
-                <span className="l-play l-glass">
-                  <Play size={24} fill="currentColor" />
                 </span>
                 <span className="l-cap">
                   <strong>A little escape</strong>
