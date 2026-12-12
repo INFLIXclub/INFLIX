@@ -63,19 +63,22 @@ export async function feedbackHandler(req, res) {
       });
     }
 
-    if (
-      email !== null &&
-      email !== undefined &&
+if (email !== null && email !== undefined) {
+  if (
+    typeof email !== 'string' ||
+    (
+      email.trim() !== '' &&
       (
-        typeof email !== 'string' ||
-        email.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        email.trim().length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
       )
-    ) {
-      return res.status(400).json({
-        error: 'Please provide a valid email address.',
-      });
-    }
+    )
+  ) {
+    return res.status(400).json({
+      error: 'Please provide a valid email address.',
+    });
+  }
+}
 
     await ensureAuthSchema();
 
@@ -102,7 +105,7 @@ export async function feedbackHandler(req, res) {
       ],
     });
 
-        // Send notification without failing the feedback submission.
+    // Send notification without failing the feedback submission.
     try {
       await sendFeedbackEmail({
         category,

@@ -134,14 +134,14 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
    (container query units), so it works on short and long phones without scrolling.
    ========================================================================== */
 .inflix-home__hero {
-  display: flex; flex: 1 1 auto; flex-direction: column; justify-content: space-between;
+  display: flex; flex: 1 1 auto; flex-direction: column; justify-content: flex-start;
   min-height: 0; margin-top: clamp(12px,2.4vh,22px);
 }
 
 /* Cascading cluster: three screens, left margin to right margin */
 .inflix-home__visual {
-  position: relative; container-type: size; flex: 1 1 0; width: 100%;
-  min-height: 70px; max-height: calc(.8 * (min(100vw, 560px) - 52px)); margin: 0 0 clamp(12px,2.2vh,22px); isolation: isolate;
+  position: relative; container-type: size; flex: 0 1 auto; width: 100%;
+  height: calc(.68 * (min(100vw, 560px) - 52px)); min-height: 70px; margin: 0 0 clamp(12px,2.2vh,22px); isolation: isolate;
 }
 .inflix-home__visual::before {
   content: ''; position: absolute; z-index: -1; top: 50%; left: 45%;
@@ -150,21 +150,22 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
   filter: blur(20px); pointer-events: none;
 }
 .inflix-home__screen {
-  --k: 1cqw;
+  --k: .86cqw;
+  --x0: calc(50% - 50 * var(--k));
   position: absolute; overflow: hidden; aspect-ratio: 16 / 10;
   border: 1px solid rgb(255 255 255 / 12%); border-radius: 16px; background: #141416;
   box-shadow: 0 22px 40px -16px rgb(0 0 0 / 85%), inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 @supports (width: 1cqh) {
-  .inflix-home__screen { --k: min(1cqw, 1.276cqh); }
+  .inflix-home__screen { --k: min(.86cqw, 1.276cqh); }
 }
 .inflix-home__screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* Layered cascade: each photo overlaps the one before it, always clear of the
    neighbour's caption (captions sit bottom-left). Left margin to right margin. */
-.inflix-home__screen--main { z-index: 1; top: 0; left: 0; width: calc(70 * var(--k)); aspect-ratio: 16 / 10; }
-.inflix-home__screen--top { z-index: 2; top: calc(28 * var(--k)); right: 0; width: calc(51 * var(--k)); aspect-ratio: 1.4 / 1; }
-.inflix-home__screen--low { z-index: 3; top: calc(47.8 * var(--k)); left: calc(14 * var(--k)); width: calc(49 * var(--k)); aspect-ratio: 16 / 10; }
-.inflix-home__screen--fourth { z-index: 4; top: 0; right: 0; width: calc(27 * var(--k)); aspect-ratio: 3 / 4; }
+.inflix-home__screen--main { z-index: 1; top: 0; left: calc(var(--x0) - 3 * var(--k)); width: calc(70 * var(--k)); aspect-ratio: 16 / 10; }
+.inflix-home__screen--top { z-index: 2; top: calc(28 * var(--k)); left: calc(var(--x0) + 49 * var(--k)); width: calc(51 * var(--k)); aspect-ratio: 1.4 / 1; }
+.inflix-home__screen--low { z-index: 3; top: calc(47.8 * var(--k)); left: calc(var(--x0) + 14 * var(--k)); width: calc(49 * var(--k)); aspect-ratio: 16 / 10; }
+.inflix-home__screen--fourth { z-index: 4; top: 0; left: calc(var(--x0) + 71 * var(--k)); width: calc(27 * var(--k)); aspect-ratio: 3 / 4; }
 .inflix-home__screen--main img { filter: brightness(.9) saturate(.95) contrast(1.04); }
 .inflix-home__screen--top img { filter: brightness(.8) saturate(.92); }
 .inflix-home__screen--low img { filter: brightness(.86) saturate(.92); }
@@ -177,30 +178,50 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
 }
 /* The concert card is partly covered on the left, so its caption sits on the right. */
 .inflix-home__screen--top .inflix-home__screen-caption { text-align: right; }
-.inflix-home__play {
-  position: absolute; top: 46%; left: 50%; display: grid;
-  width: max(26px, calc(var(--k) * 11)); height: max(26px, calc(var(--k) * 11)); place-items: center;
-  translate: -50% -50%; border: 1px solid rgb(255 255 255 / 30%); border-radius: 50%;
-  background: rgb(255 255 255 / 16%); color: #fff;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%);
-  backdrop-filter: blur(14px) saturate(1.5); -webkit-backdrop-filter: blur(14px) saturate(1.5);
+/* The gap under the photos: rotating headline, centered both ways */
+.inflix-home__welcome {
+  display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center;
+  width: 100%; text-align: center;
 }
-.inflix-home__play svg { width: 42%; height: 42%; margin-left: 2px; }
+.inflix-home__headlines { display: grid; place-items: center; width: 100%; }
+.inflix-home__headline {
+  grid-area: 1 / 1; margin: 0; color: #f8f6f6; font-size: clamp(26px, 9.9vw, 42px); font-weight: 780;
+  letter-spacing: -.05em; line-height: 1.08; white-space: nowrap; perspective: 900px; perspective-origin: 50% 50%;
+}
+.inflix-home__description { margin: 14px auto 0; color: var(--inflix-muted); font-size: clamp(11.5px, 3.6vw, 14.5px); line-height: 1.5; }
+.inflix-home__description span { display: block; white-space: nowrap; }
+.inflix-home__line { display: block; }
+.inflix-home__letter { display: inline-block; transform-origin: 50% 100%; backface-visibility: hidden; }
 
-/* Headline */
-.inflix-home__welcome { flex: 0 0 auto; width: 100%; text-align: left; }
-.inflix-home__welcome h1 { max-width: 440px; margin: 0; color: #f8f6f6; font-size: clamp(32px,8.6vw,46px); font-weight: 780; letter-spacing: -.058em; line-height: .98; }
-.inflix-home__welcome h1 span { display: block; color: var(--inflix-red); }
-.inflix-home__description { max-width: 330px; margin: 10px 0 0; color: var(--inflix-muted); font-size: 13.5px; line-height: 1.45; text-wrap: balance; }
+/* Enter: letters flip up into place. Exit: each whole line softly lifts and fades,
+   and the next headline begins arriving as the exit is finishing. */
+@media (prefers-reduced-motion: no-preference) {
+  .inflix-home__headline.is-enter .inflix-home__letter {
+    animation: inflix-flip-in 800ms cubic-bezier(.22,1,.36,1) both;
+    animation-delay: calc(var(--d) + 650ms);
+  }
+  .inflix-home__headline.is-exit .inflix-home__line {
+    animation: inflix-line-out 950ms cubic-bezier(.45,0,.25,1) both;
+    animation-delay: calc(var(--l) * 110ms);
+  }
+  @keyframes inflix-flip-in {
+    from { opacity: 0; transform: rotateX(-70deg) translate3d(0,14px,0); filter: blur(3px); }
+    to { opacity: 1; transform: none; filter: blur(0); }
+  }
+  @keyframes inflix-line-out {
+    from { opacity: 1; transform: translate3d(0,0,0); filter: blur(0); }
+    to { opacity: 0; transform: translate3d(0,-10px,0); filter: blur(5px); }
+  }
+}
 
 /* Highlights: a quiet vertical list */
 .inflix-home__highlights {
-  display: flex; flex: 0 0 auto; flex-direction: column; gap: clamp(8px,1.5vh,13px);
+  display: flex; flex: 0 0 auto; flex-direction: column; gap: clamp(11px,2vh,18px);
   margin-top: clamp(16px,2.8vh,26px);
 }
 .inflix-home__highlight { min-width: 0; padding: 0; }
-.inflix-home__highlight h2 { margin: 0; color: #f4f1f2; font-size: 12.5px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; }
-.inflix-home__highlight p { margin: 2px 0 0; color: #8f8d96; font-size: 10.5px; line-height: 1.35; }
+.inflix-home__highlight h2 { margin: 0; color: #f4f1f2; font-size: 14.5px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; }
+.inflix-home__highlight p { margin: 3px 0 0; color: #8f8d96; font-size: 12px; line-height: 1.35; }
 
 /* Motion: each screen grows in from small, one after another, then keeps drifting
    out of step with the others. Entrance uses `scale`/`opacity`, the drift uses
@@ -251,11 +272,11 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
   .inflix-home__avatar { width: 34px; height: 34px; }
   .inflix-home__hero { margin-top: 8px; }
   .inflix-home__visual { min-height: 55px; margin-bottom: 10px; }
-  .inflix-home__welcome h1 { font-size: clamp(28px,7.4vw,38px); }
-  .inflix-home__description { margin-top: 6px; font-size: 11.5px; line-height: 1.35; }
+  .inflix-home__headline { font-size: clamp(22px,8.2vw,32px); }
+  .inflix-home__description { margin-top: 8px; font-size: 12px; line-height: 1.35; }
   .inflix-home__highlights { margin-top: 12px; gap: 7px; }
-  .inflix-home__highlight h2 { font-size: 11.5px; }
-  .inflix-home__highlight p { font-size: 9.5px; }
+  .inflix-home__highlight h2 { font-size: 12.5px; }
+  .inflix-home__highlight p { font-size: 10.5px; }
   .inflix-home__actions { gap: 6px; padding-top: 8px; }
   .inflix-home__primary { min-height: 42px; font-size: 13px; }
   .inflix-home__secondary { min-height: 38px; font-size: 12px; }
@@ -263,8 +284,8 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
 }
 @media (max-height: 650px) {
   .inflix-home__visual { min-height: 42px; margin-bottom: 8px; }
-  .inflix-home__welcome h1 { font-size: clamp(24px,6.6vw,32px); }
-  .inflix-home__description { font-size: 10px; }
+  .inflix-home__headline { font-size: clamp(20px,7vw,26px); }
+  .inflix-home__description { font-size: 10.5px; }
   .inflix-home__highlights { margin-top: 8px; gap: 4px; }
   .inflix-home__highlight p { display: none; }
   .inflix-home__primary { min-height: 38px; }
@@ -274,11 +295,10 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
   .inflix-home__visual { min-height: 30px; margin-bottom: 5px; }
   .inflix-home__screen { border-radius: 10px; }
   .inflix-home__screen-caption { display: none; }
-  .inflix-home__welcome h1 { font-size: 24px; }
-  .inflix-home__description { margin-top: 4px; font-size: 9px; }
+  .inflix-home__headline { font-size: 20px; }
+  .inflix-home__description { margin-top: 4px; font-size: 9.5px; }
   .inflix-home__highlights { display: none; }
   .inflix-home__actions { padding-top: 7px; }
   .inflix-home__footer { display: none; }
 }
 @media (min-width: 430px) { .inflix-home__inner { padding-right: 34px; padding-left: 34px; } }
-@media (prefers-reduced-transparency: reduce) { .inflix-home__play { background: #171316; backdrop-filter: none; } }

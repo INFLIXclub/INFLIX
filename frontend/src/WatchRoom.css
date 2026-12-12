@@ -2605,70 +2605,110 @@
 
 /* The menu itself: the same dark glass as the dialogs. Drawn on the page, above the
    header and below any dialog. */
+
+/* INFLIX — Unified premium dropdown surface */
 .header-menu {
   position: fixed;
   z-index: 90;
-  min-width: 216px;
-  padding: 6px;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 18px;
-  background: linear-gradient(145deg, rgb(35 37 42 / 90%), rgb(15 17 21 / 92%));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 6%),
-    0 24px 60px rgb(0 0 0 / 55%),
-    0 6px 18px rgb(0 0 0 / 28%);
-  -webkit-backdrop-filter: blur(26px) saturate(130%);
-  backdrop-filter: blur(26px) saturate(130%);
+  min-width: 270px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+
+  border: 0;
+  border-radius: 16px;
+
+  background: linear-gradient(
+    145deg,
+    #191a1e 0%,
+    #111215 100%
+  );
+
+  color: #f5f3f2;
+
+  box-shadow: 0 18px 55px rgb(0 0 0 / 45%);
+
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+
   transform-origin: top right;
   animation: header-menu-in 170ms var(--ease-out) both;
 }
+
+/* Dropdown actions */
 .header-menu > button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+
   width: 100%;
-  min-height: 46px;
-  padding: 0 14px;
-  border-radius: 12px;
-  color: rgb(247 246 245 / 92%);
-  font-size: 14px;
-  font-weight: 550;
-  letter-spacing: -0.005em;
+  min-height: 40px;
+  padding: 0 10px;
+
+  border: 0;
+  border-radius: 9px;
+
+  background: transparent;
+  color: #e8e6e6;
+
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+
   text-align: left;
-  transition: background var(--t-fast);
+  cursor: pointer;
+
+  transition: background 160ms ease;
 }
+
 .header-menu > button > svg {
-  color: rgb(247 246 245 / 66%);
+  flex: none;
+  color: #a1a1aa;
 }
+
 .header-menu > button:hover,
 .header-menu > button:focus-visible {
   background: rgb(255 255 255 / 7%);
 }
+
 .header-menu > button:focus-visible {
-  outline: 2px solid rgb(255 255 255 / 40%);
-  outline-offset: -2px;
+  outline: 1px solid rgb(255 255 255 / 20%);
+  outline-offset: -1px;
 }
+
+/* Leave room */
 .header-menu > button.danger,
 .header-menu > button.danger > svg {
-  color: #ff5b72;
+  color: #f16b7e;
 }
+
+/* Subtle divider */
 .header-menu-rule {
   display: block;
   height: 1px;
-  margin: 4px 12px;
-  background: rgb(255 255 255 / 8%);
+  margin: 5px 8px;
+
+  background: rgb(255 255 255 / 10%);
 }
+
+/* Smooth entrance */
 @keyframes header-menu-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.97);
+    transform: translateY(-4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .header-menu {
     animation: none;
   }
 }
+
 
 /* 2. PHONE LAYOUT -------------------------------------------------------- */
 /* The handle only exists on phones; elsewhere the tab strip does its job. */
@@ -3485,4 +3525,28 @@ html body .account-dialog input:-webkit-autofill:focus {
   box-shadow: none !important;
   -webkit-text-fill-color: #fff !important;
   caret-color: #fff !important;
+}
+
+
+/* INFLIX — Align room and account dropdowns */
+.header-menu {
+  position: fixed !important;
+
+  top: 82px !important;
+  right: max(16px, calc((100vw - 1100px) / 2)) !important;
+  left: auto !important;
+
+  width: 270px !important;
+  min-width: 270px !important;
+  max-width: calc(100vw - 32px);
+
+  box-sizing: border-box;
+  z-index: 10000;
+}
+
+.account-menu {
+  top: 82px;
+  right: max(16px, calc((100vw - 1100px) / 2));
+  width: 270px;
+  box-sizing: border-box;
 }

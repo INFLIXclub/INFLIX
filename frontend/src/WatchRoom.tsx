@@ -15,6 +15,7 @@ import {
   Mic,
   MicOff,
   MoreHorizontal,
+  Orbit,
   Music2,
   Plus,
   Send,
@@ -689,18 +690,21 @@ async function handleAccountLogout() {
           </button>
           {/* Small screens: the three actions above fold into this one menu. */}
           
+          
           <div className="header-more">
             <button
               ref={menuButton}
               className="icon-button"
               onClick={toggleMenu}
-              aria-label="More"
+              aria-label="Room options"
+              title="Room options"
               aria-haspopup="menu"
               aria-expanded={!!menuPos}
             >
-              <MoreHorizontal size={20} strokeWidth={1.75} />
+              <Orbit size={19} strokeWidth={1.8} />
             </button>
           </div>
+
           {authUser && (
             <button
               ref={accountButtonRef}
