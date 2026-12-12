@@ -7,6 +7,7 @@ import { attachRooms } from './rooms.js';
 import { iceServers } from './ice.js';
 import { sameSecret, uploadHandler } from './uploads.js';
 import { authHandler } from './auth/http.js';
+import { feedbackHandler } from './feedback.js';
 const FACEBOOK_HOSTS = new Set([
   'facebook.com',
   'www.facebook.com',
@@ -124,6 +125,13 @@ app.use((_req, res, next) => {
 
 // Authentication API
 app.all('/api/auth/:action', express.json({ limit: '16kb' }), authHandler);
+
+// Feedback API
+app.post(
+  '/api/feedback',
+  express.json({ limit: '8kb' }),
+  feedbackHandler,
+);
 
 const server = createServer(app);
 const io = new Server(server, {

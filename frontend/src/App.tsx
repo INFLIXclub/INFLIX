@@ -34,6 +34,8 @@ import MobileHome from './MobileHome';
 
 import AuthScreen from './AuthScreen';
 
+import FeedbackWidget from './FeedbackWidget';
+
 
 
 const pathCode = () =>
@@ -881,7 +883,7 @@ useEffect(() => {
 
           ? 'Join a room · inflix'
 
-          : 'inflix — A little closer, wherever you are.';
+          : 'inflix - A little closer, wherever you are.';
 
   }, [room?.name, !!room, screen]);
 
@@ -1148,6 +1150,10 @@ async function updateAccountName(name: string) {
 
                   onSignIn={openAuth}
 
+                  authUser={authUser}
+
+                  onAccountLogout={logoutAccount}
+
                 />
 
               ) : (
@@ -1161,6 +1167,10 @@ async function updateAccountName(name: string) {
                   onLogin={openAuth}
 
                   onSignUp={openAuth}
+
+                  authUser={authUser}
+
+                  onAccountLogout={logoutAccount}
 
                 />
 
@@ -1182,9 +1192,9 @@ async function updateAccountName(name: string) {
 
             )}
 
-          </div>
-
-          {screen && (
+            </div>
+            {screen === null && !room && <FeedbackWidget />}
+           {screen && (
 
             <EntryScreen
 

@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './AuthScreen.css';
 
@@ -62,6 +63,36 @@ declare global {
 
 const GOOGLE_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
+function PasswordEyeIcon({ visible }: { visible: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="19"
+      height="19"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {visible ? (
+        <>
+          <path d="M3 3l18 18" />
+          <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+          <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.1-2.3 3.2" />
+          <path d="M6.6 6.6C4.3 8 3 10.3 2.5 12c1 2.5 4.5 7 9.5 7 1.3 0 2.5-.3 3.5-.8" />
+        </>
+      ) : (
+        <>
+          <path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export default function AuthScreen({
   onClose,
   onAuthenticated,
@@ -76,6 +107,9 @@ export default function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const googleButtonRef = useRef<HTMLDivElement>(null);
 
@@ -150,13 +184,13 @@ export default function AuthScreen({
 
       googleButtonRef.current.innerHTML = '';
 
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: (response) => {
-            void handleGoogleCredential(response);
-          },
-          use_fedcm_for_button: true,
-        });
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => {
+          void handleGoogleCredential(response);
+        },
+        use_fedcm_for_button: true,
+      });
 
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         type: 'standard',
@@ -191,7 +225,6 @@ export default function AuthScreen({
       } else {
         script.addEventListener('load', handleLoad);
 
-        // In case the script was already loaded before this effect ran.
         if (window.google?.accounts.id) {
           initializeGoogle();
         }
@@ -226,15 +259,19 @@ export default function AuthScreen({
         if (password !== confirmPassword) {
           throw new Error('Your passwords do not match.');
         }
+
         await request('reset', {
           email: email.trim(),
           code: code.trim(),
           newPassword: password,
         });
+
         setMode('login');
         setPassword('');
         setConfirmPassword('');
         setCode('');
+        setShowPassword(false);
+        setShowConfirmPassword(false);
         setNotice('Your password has been reset. You can now sign in.');
         return;
       }
@@ -314,6 +351,8 @@ export default function AuthScreen({
     setPassword('');
     setConfirmPassword('');
     setCode('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
   }
 
   const isLogin = mode === 'login';
@@ -390,19 +429,31 @@ export default function AuthScreen({
           )}
 
           {(isLogin || isSignup) && (
-            <input
-              className="auth-input"
-              type="password"
-              placeholder={
-                isSignup ? 'Password (min 8 characters)' : 'Password'
-              }
-              aria-label="Password"
-              autoComplete={isSignup ? 'new-password' : 'current-password'}
-              minLength={8}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
+            <div className="auth-password-field">
+              <input
+                className="auth-input"
+                type={showPassword ? 'text' : 'password'}
+                placeholder={
+                  isSignup ? 'Password (min 8 characters)' : 'Password'
+                }
+                aria-label="Password"
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
+                minLength={8}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+
+              <button
+                className="auth-password-toggle"
+                type="button"
+                onClick={() => setShowPassword((value) => !value)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                <PasswordEyeIcon visible={showPassword} />
+              </button>
+            </div>
           )}
 
           {isReset && (
@@ -421,30 +472,60 @@ export default function AuthScreen({
                 }
                 required
               />
-              <input
-                className="auth-input"
-                type="password"
-                placeholder="New password (min 8 characters)"
-                aria-label="New password"
-                autoComplete="new-password"
-                minLength={8}
-                maxLength={128}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-              <input
-                className="auth-input"
-                type="password"
-                placeholder="Confirm new password"
-                aria-label="Confirm new password"
-                autoComplete="new-password"
-                minLength={8}
-                maxLength={128}
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                required
-              />
+
+              <div className="auth-password-field">
+                <input
+                  className="auth-input"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="New password (min 8 characters)"
+                  aria-label="New password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+
+                <button
+                  className="auth-password-toggle"
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                >
+                  <PasswordEyeIcon visible={showPassword} />
+                </button>
+              </div>
+
+              <div className="auth-password-field">
+                <input
+                  className="auth-input"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  placeholder="Confirm new password"
+                  aria-label="Confirm new password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  required
+                />
+
+                <button
+                  className="auth-password-toggle"
+                  type="button"
+                  onClick={() =>
+                    setShowConfirmPassword((value) => !value)
+                  }
+                  aria-label={
+                    showConfirmPassword ? 'Hide password' : 'Show password'
+                  }
+                  aria-pressed={showConfirmPassword}
+                >
+                  <PasswordEyeIcon visible={showConfirmPassword} />
+                </button>
+              </div>
             </>
           )}
 
@@ -539,27 +620,25 @@ export default function AuthScreen({
         )}
 
         {(isLogin || isSignup) && (
+          <div className="auth-google">
+            <div className="auth-google__button">
+              <div className="auth-google__visual" aria-hidden="true">
+                <svg viewBox="0 0 48 48" width="21" height="21">
+                  <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.9 6.1-15z" />
+                  <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20 20 0 0 0 24 44z" />
+                  <path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.2H5.8a20 20 0 0 0 0 17.6z" />
+                  <path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8A19.4 19.4 0 0 0 24 4 20 20 0 0 0 5.8 15.2l6.8 5.2C14.2 15.6 18.7 12 24 12z" />
+                </svg>
+                <span>Continue with Google</span>
+              </div>
 
-        <div className="auth-google">
-          <div className="auth-google__button">
-            <div className="auth-google__visual" aria-hidden="true">
-              <svg viewBox="0 0 48 48" width="21" height="21">
-                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.9 6.1-15z"/>
-                <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20 20 0 0 0 24 44z"/>
-                <path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.2H5.8a20 20 0 0 0 0 17.6z"/>
-                <path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8A19.4 19.4 0 0 0 24 4 20 20 0 0 0 5.8 15.2l6.8 5.2C14.2 15.6 18.7 12 24 12z"/>
-              </svg>
-              <span>Continue with Google</span>
+              <div
+                className="auth-google__gis"
+                ref={googleButtonRef}
+                aria-label="Google sign-in"
+              />
             </div>
-
-            <div
-              className="auth-google__gis"
-              ref={googleButtonRef}
-              aria-label="Google sign-in"
-            />
           </div>
-        </div>
-
         )}
 
         {(isLogin || isSignup) && (

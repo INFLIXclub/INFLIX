@@ -8,8 +8,21 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type RefObject,
+  type FormEvent,
 } from 'react';
-import { ArrowRight, ArrowUpRight, Instagram, ChevronDown, Play, Radio, UsersRound } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Instagram,
+  Play,
+  Radio,
+  UsersRound,
+  Lightbulb,
+  Bug,
+  MessageCircle,
+  Send,
+  Check,
+} from 'lucide-react';
 import { Brand } from './components';
 import InstallPill from './InstallPill';
 
@@ -256,12 +269,16 @@ export default function MobileLanding({
   onCreate,
   onJoin,
   onSignUp,
+  authUser,
+  onAccountLogout,
 }: {
   onCreate: () => void;
   onJoin: () => void;
+  authUser?: { id: string; email: string; displayName: string; avatarUrl?: string | null } | null;
   // Wire these to your account screens. Until they are, the buttons show a short notice.
   onLogin?: () => void;
   onSignUp?: () => void;
+  onAccountLogout?: () => Promise<void> | void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -270,6 +287,11 @@ export default function MobileLanding({
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [installVisible, setInstallVisible] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<'bug' | 'feature' | 'other'>('other');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackStatus, setFeedbackStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle');
+  const [feedbackError, setFeedbackError] = useState('');
   const selected = categories[tab];
 
   useLandingMotion(root);
@@ -328,7 +350,10 @@ export default function MobileLanding({
     const overflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        setFeedbackOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -359,6 +384,16 @@ export default function MobileLanding({
     return () => document.removeEventListener('pointerdown', onOutsidePointer, true);
   }, [menuOpen]);
 
+  // Escape also closes the feedback sheet after the menu itself has closed.
+  useEffect(() => {
+    if (!feedbackOpen) return;
+    const onFeedbackKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setFeedbackOpen(false);
+    };
+    window.addEventListener('keydown', onFeedbackKeyDown);
+    return () => window.removeEventListener('keydown', onFeedbackKeyDown);
+  }, [feedbackOpen]);
+
   // A short notice for the account buttons until they are connected.
   useEffect(() => {
     if (!notice) return;
@@ -376,6 +411,53 @@ export default function MobileLanding({
     closeMenu();
     if (onSignUp) onSignUp();
     else setNotice('Accounts aren’t available yet.');
+  };
+
+  const signOut = async () => {
+    closeMenu();
+    if (!onAccountLogout) {
+      setNotice('Logout is not connected yet.');
+      return;
+    }
+    try {
+      await onAccountLogout();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not log out. Please try again.');
+    }
+  };
+
+  const closeFeedback = () => {
+    setFeedbackOpen(false);
+    setFeedbackError('');
+    if (feedbackStatus !== 'sending') setFeedbackStatus('idle');
+  };
+
+  const submitMobileFeedback = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (feedbackMessage.trim().length < 5) {
+      setFeedbackError('Please write at least 5 characters.');
+      return;
+    }
+    setFeedbackStatus('sending');
+    setFeedbackError('');
+    try {
+      const response = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: feedbackCategory,
+          message: feedbackMessage.trim(),
+          email: null,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not send feedback. Please try again.');
+      setFeedbackStatus('success');
+      setFeedbackMessage('');
+    } catch (error) {
+      setFeedbackStatus('error');
+      setFeedbackError(error instanceof Error ? error.message : 'Something went wrong. Please try again.');
+    }
   };
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -399,7 +481,7 @@ export default function MobileLanding({
       </div>
 
       {/* Slim glass capsule: INFLIX, then Create, then Join as the visitor scrolls. */}
-      <header className={`m-header ${menuOpen ? 'is-menu-open' : ''}`} ref={header}>
+      <header className={`m-header ${authUser ? 'has-account' : ''} ${menuOpen ? 'is-menu-open' : ''}`} ref={header}>
         <div className="m-header-bar">
           <button
             type="button"
@@ -410,7 +492,39 @@ export default function MobileLanding({
             }}
             aria-label="INFLIX, back to the top"
           >
-            <img src="/favicon.svg" alt="" aria-hidden="true" />
+            <svg
+  className="m-brand-logo"
+  viewBox="110 150 300 220"
+  fill="none"
+  aria-hidden="true"
+>
+  <defs>
+    <linearGradient id="inflix-mark-red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stopColor="#FF1825" />
+      <stop offset=".55" stopColor="#ED0018" />
+      <stop offset="1" stopColor="#BD0016" />
+    </linearGradient>
+  </defs>
+
+  <rect
+    x="122"
+    y="161"
+    width="58"
+    height="190"
+    rx="29"
+    fill="url(#inflix-mark-red)"
+  />
+
+  <path
+    d="M216 312 V194 C216 171 235 166 252 185 L337 282 C351 298 355 284 355 268 V194"
+    transform="translate(8 10)"
+    fill="none"
+    stroke="url(#inflix-mark-red)"
+    strokeWidth="58"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+</svg>
             <span>INFLIX</span>
           </button>
 
@@ -432,15 +546,29 @@ export default function MobileLanding({
             </button>
           </div>
 
-          <button
+<button
             type="button"
-            className="m-burger"
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            className={`m-burger ${authUser ? 'm-burger--account' : ''}`}
+            onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+            aria-label={menuOpen ? 'Close menu' : authUser ? `Open account menu for ${authUser.displayName || authUser.email}` : 'Open menu'}
             aria-expanded={menuOpen}
             aria-controls="m-menu"
-            onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+            title={authUser ? authUser.email : 'Open menu'}
           >
-            <ChevronDown size={20} strokeWidth={1.8} aria-hidden="true" />
+            {authUser ? (
+              authUser.avatarUrl ? (
+                <img className="m-account-avatar" src={authUser.avatarUrl} alt="" referrerPolicy="no-referrer" />
+              ) : (
+                <span className="m-account-avatar m-account-avatar--fallback" aria-hidden="true">
+                  {(authUser.displayName || authUser.email || 'U').trim().charAt(0).toUpperCase()}
+                </span>
+              )
+            ) : (
+              <>
+                <span className="m-burger-line m-burger-line--long" />
+                <span className="m-burger-line m-burger-line--short" />
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -468,16 +596,87 @@ export default function MobileLanding({
             </a>
           ))}
         </nav>
-        <div className="m-menu-auth" aria-label="Account">
+        <div className="m-menu-auth" aria-label="Menu actions">
+          <button
+            type="button"
+            className="m-menu-auth__pill m-menu-auth__feedback"
+            onClick={() => {
+              closeMenu();
+              setFeedbackOpen(true);
+            }}
+            aria-label="Send feedback"
+          >
+            <Lightbulb size={17} strokeWidth={1.9} />
+          </button>
           <button
             type="button"
             className="m-menu-auth__pill m-menu-auth__signup"
-            onClick={signUp}
+            onClick={authUser ? signOut : signUp}
           >
-            Sign up
+            {authUser ? 'Log out' : 'Sign up'}
           </button>
         </div>
       </div>
+
+      {feedbackOpen && (
+        <div
+          className="m-feedback-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeFeedback();
+          }}
+        >
+          <section className="m-feedback-panel" role="dialog" aria-modal="true" aria-label="Send feedback">
+            {feedbackStatus === 'success' ? (
+              <div className="m-feedback-success" role="status">
+                <Check size={22} />
+                <p>Thanks for your feedback.</p>
+                <button type="button" onClick={closeFeedback}>Done</button>
+              </div>
+            ) : (
+              <>
+                <div className="m-feedback-heading">FEEDBACK</div>
+                <form onSubmit={submitMobileFeedback}>
+                  <p className="m-feedback-question">Help us make INFLIX better.</p>
+                  <div className="m-feedback-categories">
+                    {([
+                      { id: 'bug', label: 'Bug', Icon: Bug },
+                      { id: 'feature', label: 'Feature idea', Icon: Lightbulb },
+                      { id: 'other', label: 'Other', Icon: MessageCircle },
+                    ] as const).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`m-feedback-category ${feedbackCategory === id ? 'is-selected' : ''}`}
+                        onClick={() => setFeedbackCategory(id)}
+                        aria-pressed={feedbackCategory === id}
+                      >
+                        <Icon size={13} />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    className="m-feedback-textarea"
+                    placeholder="Talk to us..."
+                    value={feedbackMessage}
+                    onChange={(event) => setFeedbackMessage(event.target.value)}
+                    maxLength={2000}
+                    rows={4}
+                  />
+                  {feedbackError && <p className="m-feedback-error" role="alert">{feedbackError}</p>}
+                  <div className="m-feedback-actions">
+                    <button type="submit" className="m-feedback-submit" disabled={feedbackStatus === 'sending' || feedbackMessage.trim().length < 5}>
+                      {feedbackStatus === 'sending' ? 'Sending...' : 'Send'}
+                      {feedbackStatus !== 'sending' && <Send size={13} />}
+                    </button>
+                    <button type="button" className="m-feedback-skip" onClick={closeFeedback}>Cancel</button>
+                  </div>
+                </form>
+              </>
+            )}
+          </section>
+        </div>
+      )}
 
       {notice && (
         <div className="m-toast" role="status">
@@ -508,6 +707,9 @@ export default function MobileLanding({
           </div>
 
           <div className="l-hero-in">
+            <span className="l-hero-eyebrow">
+              THE WATCH-TOGETHER PLATFORM
+            </span>
             <RotatingHeroHeadline />
 
             <p className="l-sub">

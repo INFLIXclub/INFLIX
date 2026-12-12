@@ -17,12 +17,12 @@ import {
   Pause,
   Play,
   Plus,
-  Radio,
-  RefreshCw,
   Send,
   UsersRound,
   Volume2,
   VolumeX,
+  Link2,
+  Zap,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
 import InstallPill from './InstallPill';
@@ -315,7 +315,7 @@ const nextTimer = window.setTimeout(() => {
           className="l-letter"
           style={{
             '--letter-delay': `${diagonalPosition * 42}ms`,
-          } as React.CSSProperties}
+          } as CSSProperties}
         >
           {char === ' ' ? '\u00A0' : char}
         </span>
@@ -388,85 +388,40 @@ export default function Landing({
   useLandingMotion(root);
   usePointerDepth(root);
 
-  
+
+// Show room actions only after the hero has passed the navbar.
+const [scrolled, setScrolled] = useState(false);
+
 useEffect(() => {
-  const pills = document.querySelectorAll<HTMLElement>(
-    '.landing .l-feature-orbit .l-orbit-pill'
-  );
+  const hero = root.current?.querySelector<HTMLElement>('.l-hero');
+  if (!hero) return;
 
-  const cleanups: (() => void)[] = [];
+  const NAV_HEIGHT = 84;
+  let ticking = false;
 
-  pills.forEach((pill) => {
-    let baseRect: DOMRect;
+  const updateNavbar = () => {
+    const heroBottom = hero.getBoundingClientRect().bottom;
+    setScrolled(heroBottom <= NAV_HEIGHT);
+    ticking = false;
+  };
 
-    const handleEnter = (e: PointerEvent) => {
-      baseRect = pill.getBoundingClientRect();
-      handleMove(e);
-    };
+  const onScroll = () => {
+    if (ticking) return;
 
-    const handleMove = (e: PointerEvent) => {
-      if (!baseRect || e.pointerType === 'touch') return;
+    ticking = true;
+    window.requestAnimationFrame(updateNavbar);
+  };
 
-      const x =
-        (e.clientX - (baseRect.left + baseRect.width / 2)) /
-        (baseRect.width / 2);
+  updateNavbar();
 
-      const y =
-        (e.clientY - (baseRect.top + baseRect.height / 2)) /
-        (baseRect.height / 2);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
 
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
-
-      pill.style.setProperty(
-        '--mag-x',
-        `${clamp(x) * 8}px`
-      );
-
-      pill.style.setProperty(
-        '--mag-y',
-        `${clamp(y) * 6}px`
-      );
-    };
-
-    const handleLeave = () => {
-      pill.style.setProperty('--mag-x', '0px');
-      pill.style.setProperty('--mag-y', '0px');
-    };
-
-    pill.addEventListener('pointerenter', handleEnter);
-    pill.addEventListener('pointermove', handleMove);
-    pill.addEventListener('pointerleave', handleLeave);
-
-    cleanups.push(() => {
-      pill.removeEventListener('pointerenter', handleEnter);
-      pill.removeEventListener('pointermove', handleMove);
-      pill.removeEventListener('pointerleave', handleLeave);
-    });
-  });
-
-  return () => cleanups.forEach((cleanup) => cleanup());
+  return () => {
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+  };
 }, []);
-
-
-  // Progressive navbar scroll animation
-  useEffect(() => {
-    const nav = root.current?.querySelector<HTMLElement>('.l-capsule');
-    if (!nav) return;
-
-    const update = () => {
-      const y = window.scrollY;
-      const h = window.innerHeight;
-
-      nav.classList.toggle('is-pill', y > h * 0.5);
-      nav.classList.toggle('is-join', y > h * 1.5);
-      nav.classList.toggle('is-create', y > h * 2.5);
-    };
-
-    window.addEventListener('scroll', update, { passive: true });
-    update();
-
-    return () => window.removeEventListener('scroll', update);
-  }, []);
 
   function toggleDemo() {
     const el = video.current;
@@ -495,157 +450,127 @@ useEffect(() => {
         <i />
       </div>
 
-      {/* Floating glass navigation */}
-      <header className="l-capsule">
+      {/* Main navigation */}
+      <header className={`l-capsule${scrolled ? ' is-scrolled' : ''}`}>
         <button
           type="button"
           className="l-nav-brand"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="INFLIX home"
         >
-          INFLIX
+          <svg className="l-brand-symbol" viewBox="118 150 276 205" aria-hidden="true">
+            <path
+              d="M151 189V321M224 321V184L360 296V204"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="58"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="l-brand-word">INFLIX</span>
         </button>
 
-        <nav className="l-nav-actions" aria-label="Room actions">
-          <button
-            type="button"
-            className="button secondary l-nav-join"
-            onClick={onJoin}
-          >
-            Join room
+        <div className="l-nav-right">
+          <button type="button" className="l-nav-join" onClick={onJoin}>
+            <UsersRound size={15} strokeWidth={2} />
+            <span>Join room</span>
           </button>
 
-          <button
-            type="button"
-            className="button primary l-nav-create"
-            onClick={onCreate}
-          >
-            Create room <ArrowUpRight size={20} />
+          <button type="button" className="l-nav-create" onClick={onCreate}>
+            <span>Create a room</span>
+            <ArrowUpRight size={15} strokeWidth={2.2} />
           </button>
-        </nav>
 
-<div className="l-nav-auth">
-  {user ? (
-    <button
-      type="button"
-      aria-label={`Signed in as ${user.displayName || user.email}`}
-      title={user.email}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexDirection: 'row-reverse',
-          gap: '10px',
-          padding: 0,
-          border: 'none',
-          background: 'transparent',
-          color: '#fff',
-          cursor: 'default',
-        }}
-    >
-      {user.avatarUrl ? (
-        <img
-          src={user.avatarUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          style={{
-            width: '38px',
-            height: '38px',
-            borderRadius: '50%',
-            objectFit: 'cover',
-          }}
-        />
-      ) : (
-        <span
-          style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '50%',
-            display: 'grid',
-            placeItems: 'center',
-            background: '#e92343',
-            color: '#fff',
-            fontWeight: 600,
-          }}
-        >
-          {(user.displayName || user.email).charAt(0).toUpperCase()}
-        </span>
-      )}
-
-      <span style={{ fontSize: '13px', fontWeight: 600 }}>
-        {user.displayName || user.email.split('@')[0]}
-      </span>
-    </button>
-  ) : (
-    <button
-      type="button"
-      className="button primary l-nav-signup"
-      onClick={onSignIn}
-    >
-      Sign up
-    </button>
-  )}
-</div>
+          {user ? (
+            <button
+              type="button"
+              className="l-nav-user"
+              aria-label={`Signed in as ${user.displayName || user.email}`}
+              title={user.email}
+            >
+              {user.avatarUrl ? (
+                <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" />
+              ) : (
+                <span>{(user.displayName || user.email).charAt(0).toUpperCase()}</span>
+              )}
+            </button>
+          ) : (
+            <button type="button" className="l-nav-signup" onClick={onSignIn}>
+              Sign up
+            </button>
+          )}
+        </div>
       </header>
+
 
       <main>
 
 {/* 1. Hero */}
-<section className="l-hero" data-progress="exit" data-depth>
+<section
+  className="l-hero"
+  id="home"
+  data-progress="exit"
+  data-depth
+>
   {/* Cinema background — only one */}
   <div className="l-hero-bg" aria-hidden="true">
     <img src="/images/cinema.jpg" alt="" />
   </div>
 
-  {/* Four floating glass feature pills */}
-  <div className="l-feature-orbit" aria-label="INFLIX features">
-    <div className="l-orbit-pill l-orbit-one">
-      <Play size={13} strokeWidth={1.9} />
-      <span>Movies &amp; Shows</span>
-    </div>
-
-    <div className="l-orbit-pill l-orbit-two">
-      <Radio size={13} strokeWidth={1.9} />
-      <span>Live Streams</span>
-    </div>
-
-    <div className="l-orbit-pill l-orbit-three">
-      <UsersRound size={14} strokeWidth={1.9} />
-      <span>With Your People</span>
-    </div>
-
-    <div className="l-orbit-pill l-orbit-four">
-      <RefreshCw size={13} strokeWidth={1.9} />
-      <span>Perfect Sync</span>
-    </div>
-  </div>
 
   {/* Main hero content */}
-  <div className="l-hero-in">
-    <RotatingHeroHeadline />
 
-    <p className="l-sub">
-      <span>
-        Bring your favourite movies, videos, live streams into one room.
-      </span>
-      {' '}
-      <span>
-        Watch together in perfect sync. Share a link and invite your people.
-      </span>
-      {' '}
-      <span>
-        No sign-up, no complicated setup - just press play.
-      </span>
-    </p>
+<div className="l-hero-in">
 
-    <div className="l-actions">
-      <Actions onCreate={onCreate} onJoin={onJoin} />
+  <span className="l-hero-eyebrow">
+    THE WATCH-TOGETHER PLATFORM
+  </span>
+
+  <RotatingHeroHeadline />
+
+  <p className="l-sub">
+    <span>
+      Bring your favourite movies, videos, live streams into one room.
+    </span>
+    {' '}
+    <span>
+      Watch together in perfect sync. Share a link and invite your people.
+    </span>
+    {' '}
+    <span>
+      No sign-up, no complicated setup — just press play.
+    </span>
+  </p>
+
+  <div className="l-actions">
+    <Actions onCreate={onCreate} onJoin={onJoin} />
+  </div>
+
+  <div className="l-hero-benefits">
+    <div className="l-benefit">
+      <UsersRound size={21} strokeWidth={1.8} />
+      <span>No sign-up to join</span>
+    </div>
+
+    <span className="l-benefit-divider" />
+
+    <div className="l-benefit">
+      <Link2 size={21} strokeWidth={1.8} />
+      <span>100+ supported sites</span>
+    </div>
+
+    <span className="l-benefit-divider" />
+
+    <div className="l-benefit">
+      <Zap size={21} strokeWidth={1.8} />
+      <span>Real-time sync</span>
     </div>
   </div>
 
-  <div className="l-hero-chip l-glass" aria-hidden="true">
-    No tickets. No distance. Just INFLIX.
-  </div>
+</div>
 </section>
+
 
 
         {/* 2. The room, in layers */}
@@ -823,7 +748,10 @@ useEffect(() => {
         </section>
 
         {/* 6. Moments: a large selector beside one image */}
-        <section className="l-moments content-width" id="made-for-you">
+        <section
+          className="l-moments content-width"
+          id="features"
+        >
           <div className="l-head" data-reveal>
             <span className="l-kick">It’s not just what you watch</span>
             <h2 className="l-h2">It’s who you share it with.</h2>
@@ -993,7 +921,7 @@ useEffect(() => {
 </section>
 
         {/* 9. Questions */}
-        <section className="l-faq content-width" id="questions">
+        <section className="l-faq content-width" id="supported-sites">
           <div className="l-head" data-reveal>
             <span className="l-kick">A few things, before play</span>
             <h2 className="l-h2">Glad you asked.</h2>
@@ -1021,7 +949,7 @@ useEffect(() => {
 
         
 {/* Community */}
-<section className="l-community" id="community" data-reveal>
+<section className="l-community" id="about" data-reveal>
   <div className="l-community-copy">
     <h2>Join the community</h2>
     <p>
@@ -1130,7 +1058,7 @@ useEffect(() => {
         <div className="l-footer-column">
           <h3>Product</h3>
           <a href="#how-it-works">How it works</a>
-          <a href="#made-for-you">Features</a>
+          <a href="#features">Features</a>
           <a href="#questions">FAQ</a>
         </div>
 
@@ -1144,7 +1072,7 @@ useEffect(() => {
 
         <div className="l-footer-column">
           <h3>Community</h3>
-          <a href="#community">Join the community</a>
+          <a href="#about">Join the community</a>
           <a
             href="https://www.instagram.com/inflixclub/"
             target="_blank"

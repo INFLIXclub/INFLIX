@@ -76,3 +76,59 @@ export async function sendAuthCodeEmail({ to, code, purpose }) {
 
   return { id: result.id };
 }
+
+
+
+
+export async function sendFeedbackEmail({ category, message, email, createdAt }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const to = process.env.FEEDBACK_TO_EMAIL;
+
+  if (!apiKey) throw new Error('RESEND_API_KEY is not configured.');
+  if (!to) throw new Error('FEEDBACK_TO_EMAIL is not configured.');
+
+  const safeCategory = escapeHtml(category);
+  const safeMessage = escapeHtml(message);
+  const safeEmail = escapeHtml(email || 'Not provided');
+  const submittedAt = escapeHtml(
+    new Date(createdAt * 1000).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+    }),
+  );
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: FROM_EMAIL,
+      to: [to],
+      subject: `New INFLIX feedback — ${safeCategory}`,
+      html: `
+        <div style="background:#080808;color:#f5f5f5;padding:32px;font-family:Arial,sans-serif">
+          <div style="max-width:560px;margin:auto">
+            <p style="color:#f04460;letter-spacing:4px;font-size:13px">INFLIX</p>
+            <h2>New feedback received</h2>
+            <p style="color:#aaa">Category: <strong style="color:#fff">${safeCategory}</strong></p>
+            <div style="background:#181818;border:1px solid #333;border-radius:12px;padding:20px;white-space:pre-wrap;line-height:1.6">${safeMessage}</div>
+            <p style="color:#aaa">Sender email: ${safeEmail}</p>
+            <p style="color:#aaa">Submitted: ${submittedAt}</p>
+          </div>
+        </div>
+      `,
+      text: `New INFLIX feedback\nCategory: ${category}\n\n${message}\n\nSender email: ${email || 'Not provided'}\nSubmitted: ${submittedAt}`,
+    }),
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      `Feedback email failed (${response.status}): ${result.message || 'Unknown Resend error.'}`,
+    );
+  }
+
+  return { id: result.id };
+}

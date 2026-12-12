@@ -449,3 +449,48 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
   color: #f5f2ef !important;
 }
 
+
+/* Password visibility toggle */
+.auth-password-field {
+  position: relative;
+  width: 100%;
+}
+
+.auth-password-field .auth-input {
+  padding-right: 54px;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #777b87;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.auth-password-toggle:hover {
+  color: #f5f2ef;
+}
+
+.auth-password-toggle:focus-visible {
+  color: #f52746;
+  outline: 1px solid rgba(245, 39, 70, 0.6);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+.auth-password-toggle svg {
+  display: block;
+  flex-shrink: 0;
+}
