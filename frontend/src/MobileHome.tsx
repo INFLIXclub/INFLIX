@@ -36,68 +36,55 @@ const HERO_HEADLINES = [
 ];
 
 /**
- * Rotating headline. Each pair flips in letter by letter, holds, then the next pair
- * starts flipping in while the previous one is still flipping out, so there is never
- * an empty beat in between.
+ * Rotating headline. Each pair flips in letter by letter, holds, then flips out the same
+ * way in reverse. The next pair starts the moment the last letter has gone.
  */
+const LETTER_STEP = 28; // ms between neighbouring letters
+const FLIP_MS = 800; // length of one letter's flip
+const lastDelay = (pair: string[]) =>
+  Math.max(...pair.map((text, line) => (Array.from(text).length - 1 + line * 4) * LETTER_STEP));
+
 function RotatingHeadline() {
-  const [{ current, leaving }, setState] = useState<{ current: number; leaving: number | null }>({
-    current: 0,
-    leaving: null,
-  });
+  const [index, setIndex] = useState(0);
+  const [phase, setPhase] = useState<'enter' | 'exit'>('enter');
 
   useEffect(() => {
-    const next = window.setTimeout(
-      () => setState((s) => ({ current: (s.current + 1) % HERO_HEADLINES.length, leaving: s.current })),
-      4400,
-    );
-    return () => window.clearTimeout(next);
-  }, [current]);
+    // The exit takes exactly as long as the entrance; the next pair starts the instant it ends.
+    const exitMs = lastDelay(HERO_HEADLINES[index]) + FLIP_MS;
+    const exit = window.setTimeout(() => setPhase('exit'), 3900);
+    const next = window.setTimeout(() => {
+      setIndex((current) => (current + 1) % HERO_HEADLINES.length);
+      setPhase('enter');
+    }, 3900 + exitMs);
+    return () => {
+      window.clearTimeout(exit);
+      window.clearTimeout(next);
+    };
+  }, [index]);
 
-  useEffect(() => {
-    if (leaving === null) return;
-    const done = window.setTimeout(() => setState((s) => ({ ...s, leaving: null })), 1800);
-    return () => window.clearTimeout(done);
-  }, [leaving]);
+  const [first, second] = HERO_HEADLINES[index];
 
-  const letters = (text: string, key: string, line: number) =>
+  const letters = (text: string, line: number) =>
     Array.from(text).map((char, i) => (
       <span
-        key={`${key}-${line}-${i}`}
+        key={`${index}-${line}-${i}`}
         className="inflix-home__letter"
-        style={{ '--d': `${(i + line * 4) * 28}ms` } as CSSProperties}
+        style={{ '--d': `${(i + line * 4) * LETTER_STEP}ms` } as CSSProperties}
       >
         {char === ' ' ? '\u00A0' : char}
       </span>
     ));
 
-  const renderPair = (pairIndex: number, phase: 'enter' | 'exit') => {
-    const [first, second] = HERO_HEADLINES[pairIndex];
-    const key = `${phase}-${pairIndex}`;
-    return (
-      <>
-        <span className="inflix-home__line" style={{ '--l': 0 } as CSSProperties} aria-hidden="true">{letters(first, key, 0)}</span>
-        <span className="inflix-home__line" style={{ '--l': 1 } as CSSProperties} aria-hidden="true">{letters(second, key, 1)}</span>
-      </>
-    );
-  };
-
-  const [first, second] = HERO_HEADLINES[current];
-
   return (
     <div className="inflix-home__headlines">
-      {leaving !== null && (
-        <div className="inflix-home__headline is-exit" key={`leave-${leaving}`} aria-hidden="true">
-          {renderPair(leaving, 'exit')}
-        </div>
-      )}
       <h1
         id="inflix-home-title"
-        className="inflix-home__headline is-enter"
-        key={`enter-${current}`}
+        className={`inflix-home__headline is-${phase}`}
         aria-label={`${first} ${second}`}
+        style={{ '--dmax': `${lastDelay(HERO_HEADLINES[index])}ms` } as CSSProperties}
       >
-        {renderPair(current, 'enter')}
+        <span className="inflix-home__line" aria-hidden="true">{letters(first, 0)}</span>
+        <span className="inflix-home__line" aria-hidden="true">{letters(second, 1)}</span>
       </h1>
     </div>
   );

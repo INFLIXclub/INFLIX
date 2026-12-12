@@ -193,24 +193,25 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
 .inflix-home__line { display: block; }
 .inflix-home__letter { display: inline-block; transform-origin: 50% 100%; backface-visibility: hidden; }
 
-/* Enter: letters flip up into place. Exit: each whole line softly lifts and fades,
-   and the next headline begins arriving as the exit is finishing. */
+/* Enter: letters flip up into place, first letter to last.
+   Exit: the same motion in reverse, last letter first, so it leaves backwards.
+   (Exit uses its own keyframes; reusing one animation name would not restart.) */
 @media (prefers-reduced-motion: no-preference) {
   .inflix-home__headline.is-enter .inflix-home__letter {
     animation: inflix-flip-in 800ms cubic-bezier(.22,1,.36,1) both;
-    animation-delay: calc(var(--d) + 650ms);
+    animation-delay: var(--d);
   }
-  .inflix-home__headline.is-exit .inflix-home__line {
-    animation: inflix-line-out 950ms cubic-bezier(.45,0,.25,1) both;
-    animation-delay: calc(var(--l) * 110ms);
+  .inflix-home__headline.is-exit .inflix-home__letter {
+    animation: inflix-flip-out 800ms cubic-bezier(.64,0,.78,0) both;
+    animation-delay: calc(var(--dmax) - var(--d));
   }
   @keyframes inflix-flip-in {
     from { opacity: 0; transform: rotateX(-70deg) translate3d(0,14px,0); filter: blur(3px); }
     to { opacity: 1; transform: none; filter: blur(0); }
   }
-  @keyframes inflix-line-out {
-    from { opacity: 1; transform: translate3d(0,0,0); filter: blur(0); }
-    to { opacity: 0; transform: translate3d(0,-10px,0); filter: blur(5px); }
+  @keyframes inflix-flip-out {
+    from { opacity: 1; transform: none; filter: blur(0); }
+    to { opacity: 0; transform: rotateX(-70deg) translate3d(0,14px,0); filter: blur(3px); }
   }
 }
 
