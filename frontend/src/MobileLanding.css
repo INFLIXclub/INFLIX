@@ -38,17 +38,17 @@
 
 }
 
-/* 2. HEADER — compact glass capsule ------------------------------------- */
-/* 2. HEADER — desktop-style open navigation (no capsule) ---------------- */
+/* 2. HEADER — centered, two-stage mobile navigation --------------------- */
 .mobile-landing .m-header {
   position: fixed;
   top: max(0px, env(safe-area-inset-top));
   left: 50%;
   z-index: 110;
   box-sizing: border-box;
-  width: 170px;
+  width: 134px;
   max-width: calc(100vw - 28px);
   height: 76px;
+  margin: 0;
   padding: 0;
   overflow: visible;
   border: 0;
@@ -58,17 +58,17 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   transform: translateX(-50%);
+  transform-origin: 50% 50%;
   transition: width 520ms cubic-bezier(.22, 1, .36, 1);
   will-change: width;
 }
-.mobile-landing .m-header.show-create { width: 284px; }
-.mobile-landing .m-header.show-join { width: min(362px, calc(100vw - 28px)); }
+
 .mobile-landing .m-header-bar {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 100px 0px 24px;
+  grid-template-columns: 92px 0px 22px;
   align-items: center;
-  gap: 18px;
+  gap: 10px;
   width: 100%;
   max-width: none;
   height: 76px;
@@ -76,13 +76,14 @@
   white-space: nowrap;
   transition: grid-template-columns 520ms cubic-bezier(.22, 1, .36, 1);
 }
+
 .mobile-landing .m-brand {
   display: inline-flex;
   grid-column: 1;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
-  width: 100px;
+  gap: 6px;
+  width: 92px;
   min-width: 0;
   height: 100%;
   margin: 0;
@@ -90,44 +91,40 @@
   border: 0;
   background: transparent;
   color: #fff;
-  font: 800 15px/1 var(--font-body);
+  font: 800 14px/1 var(--font-body);
   letter-spacing: .14em;
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
 }
+
 .mobile-landing .m-brand img,
 .mobile-landing .m-brand-logo {
   display: block;
-  flex: 0 0 27px;
-  width: 27px;
-  height: 27px;
+  flex: 0 0 23px;
+  width: 23px;
+  height: 23px;
   object-fit: contain;
 }
+
 .mobile-landing .m-room-actions {
   grid-column: 2;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   width: 0;
   min-width: 0;
   height: 36px;
-  overflow: hidden;
+  overflow: visible;
   opacity: 0;
   pointer-events: none;
-  transition: width 520ms cubic-bezier(.22, 1, .36, 1), opacity 240ms ease;
+  transition:
+    width 520ms cubic-bezier(.22, 1, .36, 1),
+    opacity 260ms ease;
 }
-.mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 100px 128px 24px; }
-.mobile-landing .m-header.show-create .m-room-actions,
-.mobile-landing .m-header.show-join .m-room-actions {
-  width: 128px;
-  opacity: 1;
-  pointer-events: auto;
-}
-.mobile-landing .m-header.show-join .m-header-bar { grid-template-columns: 100px 208px 24px; }
-.mobile-landing .m-header.show-join .m-room-actions { width: 208px; }
+
 .mobile-landing .m-room-action {
   display: inline-flex;
   flex: 0 0 auto;
@@ -138,53 +135,95 @@
   justify-content: center;
   gap: 5px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 999px;
-  font: 650 12px/1 var(--font-body);
+  font: 650 11.5px/1 var(--font-body);
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 240ms ease, background-color 220ms ease;
+  transform: translateY(4px) scale(.98);
+  transition:
+    opacity 260ms ease,
+    transform 360ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s linear 260ms,
+    background-color 220ms ease;
 }
+
 .mobile-landing .m-room-action--join {
   order: 1;
-  width: 90px;
+  width: 78px;
+  min-width: 78px;
   border: 1px solid rgb(255 255 255 / 24%);
   background: rgb(255 255 255 / 8%);
   color: #fff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
 }
+
 .mobile-landing .m-room-action--create {
   order: 2;
-  width: 112px;
+  width: 106px;
+  min-width: 106px;
   border: 0;
   background: var(--crimson);
   color: #fff;
   box-shadow: none;
 }
-.mobile-landing .m-room-action--create svg { flex: 0 0 14px; width: 14px; height: 14px; }
+
+.mobile-landing .m-room-action--create svg {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+
+.mobile-landing .m-header.show-create {
+  width: 240px;
+}
+.mobile-landing .m-header.show-create .m-header-bar {
+  grid-template-columns: 92px 106px 22px;
+}
+.mobile-landing .m-header.show-create .m-room-actions {
+  width: 106px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mobile-landing .m-header.show-join,
+.mobile-landing .m-header.show-create.show-join {
+  width: min(324px, calc(100vw - 28px));
+}
+.mobile-landing .m-header.show-join .m-header-bar,
+.mobile-landing .m-header.show-create.show-join .m-header-bar {
+  grid-template-columns: 92px 190px 22px;
+}
+.mobile-landing .m-header.show-join .m-room-actions,
+.mobile-landing .m-header.show-create.show-join .m-room-actions {
+  width: 190px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .mobile-landing .m-header.show-create .m-room-action--create,
 .mobile-landing .m-header.show-join .m-room-action--join,
-.mobile-landing .m-header.show-join .m-room-action--create {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition-delay: 180ms;
-}
-.mobile-landing .m-header.show-create .m-room-action--join { opacity: 0; visibility: hidden; pointer-events: none; }
-/* At the second scroll stage both classes are present; explicitly let Join win. */
+.mobile-landing .m-header.show-join .m-room-action--create,
 .mobile-landing .m-header.show-create.show-join .m-room-action--join {
   opacity: 1;
   visibility: visible;
+  transform: translateY(0) scale(1);
   pointer-events: auto;
+  transition:
+    opacity 260ms ease,
+    transform 360ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s linear 0s,
+    background-color 220ms ease;
 }
-.mobile-landing .m-header.show-create.show-join .m-room-actions {
-  width: 208px;
+
+.mobile-landing .m-header.show-create .m-room-action--join {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.mobile-landing .m-header.show-create.show-join .m-header-bar {
-  grid-template-columns: 100px 208px 24px;
-}
+
 .mobile-landing .m-burger {
   grid-column: 3;
   position: relative;
@@ -205,6 +244,7 @@
   color: #fff;
   cursor: pointer;
 }
+
 .mobile-landing .m-burger-line {
   position: absolute;
   display: block;
@@ -217,34 +257,128 @@
 .mobile-landing .m-burger-line--short { width: 12px; transform: translateY(3px); }
 .mobile-landing .m-burger[aria-expanded='true'] .m-burger-line--long { transform: rotate(45deg); }
 .mobile-landing .m-burger[aria-expanded='true'] .m-burger-line--short { width: 20px; transform: rotate(-45deg); }
-.mobile-landing .m-header.is-menu-open .m-room-actions { width: 0; opacity: 0; pointer-events: none; }
+.mobile-landing .m-header.is-menu-open .m-room-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
 @media (max-width: 390px) {
-  .mobile-landing .m-header { width: 148px; }
-  .mobile-landing .m-header.show-create { width: 268px; }
-  .mobile-landing .m-header.show-join { width: min(362px, calc(100vw - 28px)); }
-  .mobile-landing .m-header-bar { grid-template-columns: 96px 0px 22px; gap: 12px; }
-  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 96px 118px 22px; }
-  .mobile-landing .m-header.show-join .m-header-bar { grid-template-columns: 96px 208px 22px; }
-  .mobile-landing .m-brand { width: 96px; gap: 6px; font-size: 14px; }
-  .mobile-landing .m-brand-logo { flex-basis: 23px; width: 23px; height: 23px; }
-  .mobile-landing .m-header.show-create .m-room-actions { width: 118px; }
-  .mobile-landing .m-header.show-join .m-room-actions { width: 208px; }
-  .mobile-landing .m-room-action { height: 34px; font-size: 10.5px; padding-inline: 8px; }
-  .mobile-landing .m-room-action--join { width: 74px; }
-  .mobile-landing .m-room-action--create { width: 104px; }
+  .mobile-landing .m-header { width: 118px; max-width: calc(100vw - 20px); }
+  .mobile-landing .m-header-bar { grid-template-columns: 86px 0px 20px; gap: 6px; }
+  .mobile-landing .m-brand { width: 86px; gap: 5px; font-size: 12px; }
+  .mobile-landing .m-brand-logo { flex-basis: 22px; width: 22px; height: 22px; }
+  .mobile-landing .m-header.show-create { width: 218px; }
+  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 86px 100px 20px; }
+  .mobile-landing .m-header.show-create .m-room-actions { width: 100px; }
+  .mobile-landing .m-header.show-join,
+  .mobile-landing .m-header.show-create.show-join { width: min(298px, calc(100vw - 20px)); }
+  .mobile-landing .m-header.show-join .m-header-bar,
+  .mobile-landing .m-header.show-create.show-join .m-header-bar { grid-template-columns: 86px 180px 20px; }
+  .mobile-landing .m-header.show-join .m-room-actions,
+  .mobile-landing .m-header.show-create.show-join .m-room-actions { width: 180px; }
+  .mobile-landing .m-room-action { height: 34px; font-size: 10.5px; padding-inline: 7px; }
+  .mobile-landing .m-room-action--join { width: 74px; min-width: 74px; }
+  .mobile-landing .m-room-action--create { width: 100px; min-width: 100px; }
+}
+
+@media (max-width: 340px) {
+  .mobile-landing .m-header { width: 108px; max-width: calc(100vw - 16px); }
+  .mobile-landing .m-header-bar { grid-template-columns: 78px 0px 18px; gap: 6px; }
+  .mobile-landing .m-brand { width: 78px; gap: 4px; font-size: 11px; letter-spacing: .1em; }
+  .mobile-landing .m-brand-logo { flex-basis: 21px; width: 21px; height: 21px; }
+  .mobile-landing .m-header.show-create { width: 206px; }
+  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 78px 98px 18px; }
+  .mobile-landing .m-header.show-create .m-room-actions { width: 98px; }
+  .mobile-landing .m-header.show-create .m-room-action--create { width: 98px; min-width: 98px; font-size: 10px; }
+  .mobile-landing .m-header.show-join,
+  .mobile-landing .m-header.show-create.show-join { width: min(282px, calc(100vw - 12px)); }
+  .mobile-landing .m-header.show-join .m-header-bar,
+  .mobile-landing .m-header.show-create.show-join .m-header-bar { grid-template-columns: 78px 176px 18px; }
+  .mobile-landing .m-header.show-join .m-room-actions,
+  .mobile-landing .m-header.show-create.show-join .m-room-actions { width: 176px; gap: 4px; }
+  .mobile-landing .m-room-action--join { width: 72px; min-width: 72px; font-size: 9.5px; }
+  .mobile-landing .m-room-action--create { width: 100px; min-width: 100px; font-size: 9.5px; }
+}
+
+/* Signed-in avatar uses the same centered grid geometry. */
+.mobile-landing .m-header.has-account { width: 146px; }
+.mobile-landing .m-header.has-account .m-header-bar {
+  grid-template-columns: 92px 0px 34px;
+  gap: 10px;
+}
+.mobile-landing .m-header.has-account.show-create { width: 252px; }
+.mobile-landing .m-header.has-account.show-create .m-header-bar {
+  grid-template-columns: 92px 106px 34px;
+}
+.mobile-landing .m-header.has-account.show-join,
+.mobile-landing .m-header.has-account.show-create.show-join {
+  width: min(320px, calc(100vw - 32px));
+}
+.mobile-landing .m-header.has-account.show-join .m-header-bar,
+.mobile-landing .m-header.has-account.show-create.show-join .m-header-bar {
+  grid-template-columns: 92px 178px 34px;
+  gap: 8px;
+}
+.mobile-landing .m-header.has-account.show-join .m-room-actions,
+.mobile-landing .m-header.has-account.show-create.show-join .m-room-actions {
+  width: 178px;
+  gap: 6px;
+}
+.mobile-landing .m-header.has-account.show-join .m-room-action--join,
+.mobile-landing .m-header.has-account.show-create.show-join .m-room-action--join {
+  width: 76px;
+  min-width: 76px;
+}
+.mobile-landing .m-header.has-account.show-join .m-room-action--create,
+.mobile-landing .m-header.has-account.show-create.show-join .m-room-action--create {
+  width: 96px;
+  min-width: 96px;
+  padding-inline: 8px;
+}
+.mobile-landing .m-header.has-account .m-burger--account { justify-self: center; margin: 0; }
+
+@media (max-width: 390px) {
+  .mobile-landing .m-header.has-account { width: 138px; max-width: calc(100vw - 20px); }
+  .mobile-landing .m-header.has-account .m-header-bar { grid-template-columns: 92px 0px 34px; gap: 6px; }
+  .mobile-landing .m-header.has-account.show-create { width: 256px; }
+  .mobile-landing .m-header.has-account.show-create .m-header-bar { grid-template-columns: 92px 118px 34px; }
+  .mobile-landing .m-header.has-account.show-create .m-room-actions { width: 118px; }
+  .mobile-landing .m-header.has-account.show-join,
+  .mobile-landing .m-header.has-account.show-create.show-join { width: min(302px, calc(100vw - 24px)); }
+  .mobile-landing .m-header.has-account.show-join .m-header-bar,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar { grid-template-columns: 92px 166px 32px; gap: 6px; }
+  .mobile-landing .m-header.has-account.show-join .m-room-actions,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-room-actions { width: 166px; gap: 5px; }
+  .mobile-landing .m-header.has-account.show-join .m-room-action--join,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--join { width: 70px; min-width: 70px; }
+  .mobile-landing .m-header.has-account.show-join .m-room-action--create,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--create { width: 91px; min-width: 91px; padding-inline: 6px; font-size: 10px; }
 }
 @media (max-width: 340px) {
-  .mobile-landing .m-header { width: 136px; }
-  .mobile-landing .m-header.show-create { width: 248px; }
-  .mobile-landing .m-header.show-join { width: min(324px, calc(100vw - 20px)); }
-  .mobile-landing .m-header-bar { grid-template-columns: 88px 0px 20px; gap: 8px; }
-  .mobile-landing .m-header.show-create .m-header-bar { grid-template-columns: 88px 108px 20px; }
-  .mobile-landing .m-header.show-join .m-header-bar { grid-template-columns: 88px 184px 20px; }
-  .mobile-landing .m-brand { width: 88px; gap: 5px; font-size: 12px; letter-spacing: .1em; }
-  .mobile-landing .m-brand-logo { flex-basis: 22px; width: 22px; height: 22px; }
-  .mobile-landing .m-header.show-create .m-room-actions { width: 108px; }
-  .mobile-landing .m-header.show-join .m-room-actions { width: 184px; }
-  .mobile-landing .m-room-action { font-size: 9.5px; padding-inline: 6px; }
+  .mobile-landing .m-header.has-account { width: 126px; max-width: calc(100vw - 16px); }
+  .mobile-landing .m-header.has-account .m-header-bar { grid-template-columns: 84px 0px 30px; gap: 6px; }
+  .mobile-landing .m-header.has-account.show-create { width: 238px; }
+  .mobile-landing .m-header.has-account.show-create .m-header-bar { grid-template-columns: 84px 112px 30px; }
+  .mobile-landing .m-header.has-account.show-create .m-room-actions { width: 112px; }
+  .mobile-landing .m-header.has-account.show-join,
+  .mobile-landing .m-header.has-account.show-create.show-join { width: min(274px, calc(100vw - 20px)); }
+  .mobile-landing .m-header.has-account.show-join .m-header-bar,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar { grid-template-columns: 84px 154px 30px; gap: 6px; }
+  .mobile-landing .m-header.has-account.show-join .m-room-actions,
+  .mobile-landing .m-header.has-account.show-create.show-join .m-room-actions { width: 154px; gap: 4px; }
+  .mobile-landing .m-header.has-account .m-brand { width: 84px; gap: 4px; font-size: 11px; }
+}
+
+/* Keep the room actions from flashing when the menu is opened. */
+.mobile-landing .m-header.is-menu-open .m-room-action {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.mobile-landing :is(.m-brand, .m-burger, .m-room-action, .m-menu-auth button):focus-visible {
+  outline: 2px solid rgb(255 255 255 / 75%);
+  outline-offset: 3px;
 }
 
 /* 3. MENU — short dropdown, never a full-screen takeover ----------------- */
@@ -839,194 +973,6 @@
   .mobile-landing .m-header { z-index: 110; }
 }
 
-@media (max-width: 390px) {
-  .mobile-landing .m-header.show-create.show-join .m-header-bar { grid-template-columns: 96px 208px 22px; }
-  .mobile-landing .m-header.show-create.show-join .m-room-actions { width: 208px; }
-}
-@media (max-width: 340px) {
-  .mobile-landing .m-header.show-create.show-join .m-header-bar { grid-template-columns: 88px 184px 20px; }
-  .mobile-landing .m-header.show-create.show-join .m-room-actions { width: 184px; }
-}
-
-/* Compact navbar refinement: tighter spacing and balanced room-action pills. */
-@media (min-width: 391px) {
-  .mobile-landing .m-header.show-create,
-  .mobile-landing .m-header.show-join {
-    width: min(326px, calc(100vw - 28px));
-  }
-  .mobile-landing .m-header-bar {
-    grid-template-columns: 92px 0px 22px;
-    gap: 10px;
-  }
-  .mobile-landing .m-header.show-create .m-header-bar {
-    grid-template-columns: 92px 178px 22px;
-  }
-  .mobile-landing .m-header.show-join .m-header-bar,
-  .mobile-landing .m-header.show-create.show-join .m-header-bar {
-    grid-template-columns: 92px 178px 22px;
-  }
-  .mobile-landing .m-room-actions,
-  .mobile-landing .m-header.show-create .m-room-actions,
-  .mobile-landing .m-header.show-join .m-room-actions,
-  .mobile-landing .m-header.show-create.show-join .m-room-actions {
-    gap: 6px;
-    width: 178px;
-  }
-  .mobile-landing .m-room-action--join { width: 76px; }
-  .mobile-landing .m-room-action--create { width: 96px; }
-}
-@media (max-width: 390px) {
-  .mobile-landing .m-header.show-join,
-  .mobile-landing .m-header.show-create.show-join {
-    width: min(326px, calc(100vw - 20px));
-  }
-  .mobile-landing .m-header.show-join .m-header-bar,
-  .mobile-landing .m-header.show-create.show-join .m-header-bar {
-    grid-template-columns: 88px 178px 20px;
-    gap: 8px;
-  }
-  .mobile-landing .m-header.show-join .m-room-actions,
-  .mobile-landing .m-header.show-create.show-join .m-room-actions {
-    width: 178px;
-    gap: 6px;
-  }
-  .mobile-landing .m-room-action--join { width: 76px; }
-  .mobile-landing .m-room-action--create { width: 96px; }
-}
-
-/* Final mobile navbar correction: preserve the original two-stage reveal,
-   while giving each pill enough room for its label and icon. */
-@media (min-width: 391px) {
-  .mobile-landing .m-header.show-create {
-    width: 284px;
-  }
-  .mobile-landing .m-header.show-create .m-header-bar {
-    grid-template-columns: 92px 106px 22px;
-    gap: 10px;
-  }
-  .mobile-landing .m-header.show-create .m-room-actions {
-    width: 106px;
-    gap: 6px;
-  }
-  .mobile-landing .m-header.show-create .m-room-action--create {
-    width: 106px;
-    min-width: 106px;
-    padding-inline: 10px;
-    font-size: 11.5px;
-  }
-  .mobile-landing .m-header.show-create.show-join,
-  .mobile-landing .m-header.show-join {
-    width: min(338px, calc(100vw - 28px));
-  }
-  .mobile-landing .m-header.show-create.show-join .m-header-bar,
-  .mobile-landing .m-header.show-join .m-header-bar {
-    grid-template-columns: 92px 190px 22px;
-    gap: 10px;
-  }
-  .mobile-landing .m-header.show-create.show-join .m-room-actions,
-  .mobile-landing .m-header.show-join .m-room-actions {
-    width: 190px;
-    gap: 6px;
-  }
-  .mobile-landing .m-room-action--join {
-    width: 78px;
-    min-width: 78px;
-    padding-inline: 8px;
-    font-size: 11.5px;
-  }
-  .mobile-landing .m-room-action--create {
-    width: 106px;
-    min-width: 106px;
-    padding-inline: 10px;
-    font-size: 11.5px;
-  }
-}
-
-@media (max-width: 390px) {
-  .mobile-landing .m-header.show-create {
-    width: min(252px, calc(100vw - 20px));
-  }
-  .mobile-landing .m-header.show-create .m-header-bar {
-    grid-template-columns: 86px 100px 20px;
-    gap: 6px;
-  }
-  .mobile-landing .m-header.show-create .m-room-actions {
-    width: 100px;
-    gap: 0;
-  }
-  .mobile-landing .m-header.show-create .m-room-action--create {
-    width: 100px;
-    min-width: 100px;
-    padding-inline: 8px;
-    font-size: 10.5px;
-  }
-  .mobile-landing .m-header.show-create.show-join,
-  .mobile-landing .m-header.show-join {
-    width: min(304px, calc(100vw - 16px));
-  }
-  .mobile-landing .m-header.show-create.show-join .m-header-bar,
-  .mobile-landing .m-header.show-join .m-header-bar {
-    grid-template-columns: 86px 180px 20px;
-    gap: 6px;
-  }
-  .mobile-landing .m-header.show-create.show-join .m-room-actions,
-  .mobile-landing .m-header.show-join .m-room-actions {
-    width: 180px;
-    gap: 5px;
-  }
-  .mobile-landing .m-room-action--join {
-    width: 74px;
-    min-width: 74px;
-    padding-inline: 6px;
-    font-size: 10.5px;
-  }
-  .mobile-landing .m-room-action--create {
-    width: 101px;
-    min-width: 101px;
-    padding-inline: 7px;
-    font-size: 10.5px;
-  }
-}
-
-@media (max-width: 340px) {
-  .mobile-landing .m-header.show-create {
-    width: min(236px, calc(100vw - 16px));
-  }
-  .mobile-landing .m-header.show-create .m-header-bar {
-    grid-template-columns: 78px 98px 18px;
-    gap: 5px;
-  }
-  .mobile-landing .m-header.show-create .m-room-actions,
-  .mobile-landing .m-header.show-create .m-room-action--create {
-    width: 98px;
-    min-width: 98px;
-  }
-  .mobile-landing .m-header.show-create.show-join,
-  .mobile-landing .m-header.show-join {
-    width: min(284px, calc(100vw - 12px));
-  }
-  .mobile-landing .m-header.show-create.show-join .m-header-bar,
-  .mobile-landing .m-header.show-join .m-header-bar {
-    grid-template-columns: 78px 176px 18px;
-    gap: 5px;
-  }
-  .mobile-landing .m-header.show-create.show-join .m-room-actions,
-  .mobile-landing .m-header.show-join .m-room-actions {
-    width: 176px;
-    gap: 4px;
-  }
-  .mobile-landing .m-room-action--join {
-    width: 72px;
-    min-width: 72px;
-    font-size: 10px;
-  }
-  .mobile-landing .m-room-action--create {
-    width: 100px;
-    min-width: 100px;
-    font-size: 10px;
-  }
-}
-
 /* Signed-in mobile navbar: replace the menu strokes with a compact profile avatar. */
 .mobile-landing .m-burger--account {
   width: 34px;
@@ -1060,115 +1006,7 @@
 }
 
 
-/* Keep the signed-in avatar separated from the room-action pills. */
-.mobile-landing .m-header.has-account .m-header-bar {
-  gap: 10px;
-  grid-template-columns: 100px 0px 34px;
-}
-.mobile-landing .m-header.has-account.show-create .m-header-bar {
-  grid-template-columns: 100px 128px 34px;
-}
-.mobile-landing .m-header.has-account.show-join .m-header-bar,
-.mobile-landing .m-header.has-account.show-create.show-join .m-header-bar {
-  grid-template-columns: 100px 208px 34px;
-}
-.mobile-landing .m-header.has-account .m-burger--account {
-  justify-self: end;
-}
-@media (max-width: 390px) {
-  .mobile-landing .m-header.has-account .m-header-bar { grid-template-columns: 96px 0px 34px; }
-  .mobile-landing .m-header.has-account.show-create .m-header-bar { grid-template-columns: 96px 118px 34px; }
-  .mobile-landing .m-header.has-account.show-join .m-header-bar,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar { grid-template-columns: 96px 208px 34px; }
-}
-@media (max-width: 340px) {
-  .mobile-landing .m-header.has-account .m-header-bar { grid-template-columns: 88px 0px 34px; }
-  .mobile-landing .m-header.has-account.show-create .m-header-bar { grid-template-columns: 88px 108px 34px; }
-  .mobile-landing .m-header.has-account.show-join .m-header-bar,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar { grid-template-columns: 88px 184px 34px; }
-}
 
-/* Final signed-in navbar fit: keep the avatar inside the viewport and
-   tighten the room-action cluster without changing either reveal stage. */
-.mobile-landing .m-header.has-account.show-join,
-.mobile-landing .m-header.has-account.show-create.show-join {
-  width: min(328px, calc(100vw - 32px));
-  max-width: calc(100vw - 32px);
-}
-.mobile-landing .m-header.has-account.show-join .m-header-bar,
-.mobile-landing .m-header.has-account.show-create.show-join .m-header-bar {
-  grid-template-columns: 100px 178px 34px;
-  gap: 8px;
-}
-.mobile-landing .m-header.has-account.show-join .m-room-actions,
-.mobile-landing .m-header.has-account.show-create.show-join .m-room-actions {
-  width: 178px;
-  gap: 6px;
-}
-.mobile-landing .m-header.has-account.show-join .m-room-action--join,
-.mobile-landing .m-header.has-account.show-create.show-join .m-room-action--join {
-  width: 76px;
-  min-width: 76px;
-}
-.mobile-landing .m-header.has-account.show-join .m-room-action--create,
-.mobile-landing .m-header.has-account.show-create.show-join .m-room-action--create {
-  width: 96px;
-  min-width: 96px;
-  padding-inline: 8px;
-}
-.mobile-landing .m-header.has-account .m-burger--account {
-  justify-self: center;
-  margin-right: 0;
-}
-@media (max-width: 390px) {
-  .mobile-landing .m-header.has-account.show-join,
-  .mobile-landing .m-header.has-account.show-create.show-join {
-    width: min(310px, calc(100vw - 24px));
-    max-width: calc(100vw - 24px);
-  }
-  .mobile-landing .m-header.has-account.show-join .m-header-bar,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar {
-    grid-template-columns: 92px 166px 32px;
-    gap: 6px;
-  }
-  .mobile-landing .m-header.has-account.show-join .m-room-actions,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-actions {
-    width: 166px;
-    gap: 5px;
-  }
-  .mobile-landing .m-header.has-account.show-join .m-room-action--join,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--join {
-    width: 70px;
-    min-width: 70px;
-  }
-  .mobile-landing .m-header.has-account.show-join .m-room-action--create,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--create {
-    width: 91px;
-    min-width: 91px;
-    padding-inline: 6px;
-    font-size: 10px;
-  }
-  .mobile-landing .m-header.has-account .m-brand { width: 92px; gap: 5px; }
-}
-@media (max-width: 340px) {
-  .mobile-landing .m-header.has-account.show-join,
-  .mobile-landing .m-header.has-account.show-create.show-join {
-    width: min(286px, calc(100vw - 20px));
-    max-width: calc(100vw - 20px);
-  }
-  .mobile-landing .m-header.has-account.show-join .m-header-bar,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-header-bar {
-    grid-template-columns: 84px 154px 30px;
-    gap: 6px;
-  }
-  .mobile-landing .m-header.has-account.show-join .m-room-actions,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-actions { width: 154px; gap: 4px; }
-  .mobile-landing .m-header.has-account.show-join .m-room-action--join,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--join { width: 66px; min-width: 66px; }
-  .mobile-landing .m-header.has-account.show-join .m-room-action--create,
-  .mobile-landing .m-header.has-account.show-create.show-join .m-room-action--create { width: 84px; min-width: 84px; font-size: 9px; }
-  .mobile-landing .m-header.has-account .m-brand { width: 84px; gap: 4px; font-size: 11px; }
-}
 
 /* Menu footer: keep the floating feedback/bulb control on its existing side
    and align the account action to the opposite, right-hand edge. */
@@ -1345,4 +1183,148 @@
 @media (prefers-reduced-motion: reduce) {
   .mobile-landing .m-feedback-backdrop,
   .mobile-landing .m-feedback-panel { animation: none; }
+}
+
+
+/* Mobile hero headline — exact letter-flip motion used by MobileHome. */
+.landing.mobile-landing .l-rotating-headline {
+  perspective: 900px;
+  perspective-origin: 50% 50%;
+}
+
+.landing.mobile-landing .l-rotating-headline .l-letter {
+  display: inline-block;
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+}
+
+/* This overrides the shared LandingParallax.css rule that disables the
+   rotating headline animation. The selector is intentionally mobile-scoped. */
+@media (prefers-reduced-motion: no-preference) {
+  .landing.mobile-landing .l-rotating-headline.is-enter .l-letter {
+    animation: mobile-inflix-flip-in 800ms cubic-bezier(.22,1,.36,1) both !important;
+    animation-delay: var(--d) !important;
+  }
+
+  .landing.mobile-landing .l-rotating-headline.is-exit .l-letter {
+    animation: mobile-inflix-flip-out 800ms cubic-bezier(.64,0,.78,0) both !important;
+    animation-delay: calc(var(--dmax) - var(--d)) !important;
+  }
+
+  @keyframes mobile-inflix-flip-in {
+    from {
+      opacity: 0;
+      transform: rotateX(-70deg) translate3d(0,14px,0);
+      filter: blur(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: blur(0);
+    }
+  }
+
+  @keyframes mobile-inflix-flip-out {
+    from {
+      opacity: 1;
+      transform: none;
+      filter: blur(0);
+    }
+    to {
+      opacity: 0;
+      transform: rotateX(-70deg) translate3d(0,14px,0);
+      filter: blur(3px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing.mobile-landing .l-rotating-headline .l-letter {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+
+/* Final mobile hero balance: center the default navbar contents and give the
+   hero copy a little more presence without changing the desktop landing. */
+@media (max-width: 767px) {
+  /* Keep the original fixed-width navbar geometry. The prior full-width
+     centering override caused a visible width jump during scroll transitions. */
+
+  .landing.mobile-landing .l-hero-in {
+    position: relative;
+    top: 28px;
+  }
+
+  .landing.mobile-landing .l-h1 {
+    font-size: clamp(38px, 10vw, 62px);
+    line-height: 0.99;
+    letter-spacing: -0.075em;
+  }
+
+  .landing.mobile-landing .l-sub {
+    max-width: 32em;
+    margin-top: 21px;
+    margin-bottom: 27px;
+    font-size: clamp(15px, 4vw, 17px);
+    line-height: 1.62;
+  }
+
+  .landing.mobile-landing .l-hero .l-actions {
+    width: min(100%, 340px);
+    gap: 10px;
+  }
+
+  .landing.mobile-landing .l-hero .l-btn {
+    min-height: 48px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 390px) {
+  .landing.mobile-landing .l-hero-in {
+    top: 22px;
+  }
+
+  .landing.mobile-landing .l-h1 {
+    font-size: clamp(35px, 9.8vw, 42px);
+  }
+
+  .landing.mobile-landing .l-sub {
+    max-width: 28em;
+    font-size: 14.5px;
+  }
+}
+
+
+/* Small trust line under the primary actions. */
+@media (max-width: 767px) {
+  .landing.mobile-landing .l-hero-trust {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 9px;
+    row-gap: 7px;
+    width: min(100%, 340px);
+    margin: 17px auto 0;
+    color: rgb(235 232 232 / 62%);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: .015em;
+    text-align: center;
+  }
+
+  .landing.mobile-landing .l-hero-trust i {
+    display: block;
+    width: 3px;
+    height: 3px;
+    flex: 0 0 3px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 38%);
+  }
 }

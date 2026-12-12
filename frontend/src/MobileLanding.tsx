@@ -216,19 +216,32 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
 
 const delay = (n: number) => ({ '--d': n }) as CSSProperties;
 
-/** The hero headline: two lines whose letters arrive diagonally, then leave, then the next pair. */
+// Keep these values identical to the MobileHome headline animation.
+const LETTER_STEP = 28;
+const FLIP_MS = 800;
+const lastHeadlineDelay = (pair: readonly string[]) =>
+  Math.max(
+    ...pair.map(
+      (text, line) => (Array.from(text).length - 1 + line * 4) * LETTER_STEP,
+    ),
+  );
+
+/** Two headline lines that flip in letter by letter, hold, then flip out in reverse. */
 function RotatingHeroHeadline() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [phase, setPhase] = useState<'enter' | 'exit'>('enter');
 
   useEffect(() => {
-    // With reduced motion the first headline simply stays.
+    // Match MobileHome: reduced-motion users see the first pair without animation.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const exitTimer = window.setTimeout(() => setPhase('exit'), 5100);
+
+    const exitMs = lastHeadlineDelay(HERO_HEADLINES[activeIndex]) + FLIP_MS;
+    const exitTimer = window.setTimeout(() => setPhase('exit'), 3900);
     const nextTimer = window.setTimeout(() => {
       setActiveIndex((current) => (current + 1) % HERO_HEADLINES.length);
       setPhase('enter');
-    }, 5555);
+    }, 3900 + exitMs);
+
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(nextTimer);
@@ -236,13 +249,14 @@ function RotatingHeroHeadline() {
   }, [activeIndex]);
 
   const [firstLine, secondLine] = HERO_HEADLINES[activeIndex];
+  const maxDelay = lastHeadlineDelay(HERO_HEADLINES[activeIndex]);
 
   const renderLetters = (value: string, line: number) =>
     Array.from(value).map((char, index) => (
       <span
         key={`${activeIndex}-${line}-${index}`}
         className="l-letter"
-        style={{ '--letter-delay': `${(index + line * 4) * 42}ms` } as CSSProperties}
+        style={{ '--d': `${(index + line * 4) * LETTER_STEP}ms` } as CSSProperties}
       >
         {char === ' ' ? '\u00A0' : char}
       </span>
@@ -252,6 +266,7 @@ function RotatingHeroHeadline() {
     <h1
       className={`l-h1 l-rotating-headline is-${phase}`}
       aria-label={`${firstLine} ${secondLine}`}
+      style={{ '--dmax': `${maxDelay}ms` } as CSSProperties}
     >
       <span className="l-line" aria-hidden="true">
         {renderLetters(firstLine, 0)}
@@ -713,12 +728,20 @@ export default function MobileLanding({
             <RotatingHeroHeadline />
 
             <p className="l-sub">
-              Movies, videos and live streams together in perfect sync.
-              Share a link, invite your people, and press play.
+              Movies, videos and live streams, all in perfect sync.
+              Share a link, bring your favorite people together, and press play.
+              From movie nights to live events, make every moment feel closer.
             </p>
 
             <div className="l-actions">
               <Actions onCreate={onCreate} onJoin={onJoin} />
+            </div>
+            <div className="l-hero-trust" aria-label="INFLIX benefits">
+              <span>No sign-up needed</span>
+              <i aria-hidden="true" />
+              <span>100+ supported sites</span>
+              <i aria-hidden="true" />
+              <span>Enjoy together</span>
             </div>
           </div>
 
