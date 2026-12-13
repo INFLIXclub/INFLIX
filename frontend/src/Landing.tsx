@@ -287,35 +287,50 @@ function RotatingHeroHeadline() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [phase, setPhase] = useState<'enter' | 'exit'>('enter');
 
-  useEffect(() => {
-    const exitTimer = window.setTimeout(() => {
-      setPhase('exit');
-}, 5100);
+  // Let every staggered letter finish its 3D flip before changing the text.
+  const [firstLine, secondLine] = HERO_HEADLINES[activeIndex];
+  const lastLetterDelay = Math.max(
+    (firstLine.length - 1) * 42,
+    (secondLine.length - 1 + 4) * 42,
+  );
+  const animationDuration = 800;
+  const fullSequence = lastLetterDelay + animationDuration;
 
-const nextTimer = window.setTimeout(() => {
-  setActiveIndex((current) => (current + 1) % HERO_HEADLINES.length);
-  setPhase('enter');
-}, 5555);
+  useEffect(() => {
+    const exitTimer = window.setTimeout(() => setPhase('exit'), 4700);
+    const nextTimer = window.setTimeout(() => {
+      setActiveIndex((current) => (current + 1) % HERO_HEADLINES.length);
+      setPhase('enter');
+    }, 4700 + fullSequence - 100);
 
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(nextTimer);
     };
-  }, [activeIndex]);
-
-  const [firstLine, secondLine] = HERO_HEADLINES[activeIndex];
+  }, [activeIndex, fullSequence]);
 
   const renderLetters = (value: string, line: number) =>
     Array.from(value).map((char, index) => {
-      const diagonalPosition = index + line * 4;
+      const stagger = (index + line * 4) * 42;
+      const delay = phase === 'enter'
+        ? stagger
+        : Math.max(0, lastLetterDelay - stagger);
 
       return (
         <span
           key={`${activeIndex}-${line}-${index}`}
-          className="l-letter"
+          className="l-hero-flip-letter"
           style={{
-            '--letter-delay': `${diagonalPosition * 42}ms`,
-          } as CSSProperties}
+            animationName: phase === 'enter'
+              ? 'inflix-hero-letter-flip-in'
+              : 'inflix-hero-letter-flip-out',
+            animationDuration: `${animationDuration}ms`,
+            animationTimingFunction: phase === 'enter'
+              ? 'cubic-bezier(.22,1,.36,1)'
+              : 'cubic-bezier(.64,0,.78,0)',
+            animationFillMode: 'both',
+            animationDelay: `${delay}ms`,
+          }}
         >
           {char === ' ' ? '\u00A0' : char}
         </span>
@@ -323,20 +338,58 @@ const nextTimer = window.setTimeout(() => {
     });
 
   return (
-    <h1
-      className={`l-h1 l-rotating-headline is-${phase}`}
-      aria-label={`${firstLine} ${secondLine}`}
-    >
-      <span className="l-line" aria-hidden="true">
-        {renderLetters(firstLine, 0)}
-      </span>
-      <span className="l-line" aria-hidden="true">
-        {renderLetters(secondLine, 1)}
-      </span>
-    </h1>
+    <>
+      <style>{`
+        .l-rotating-headline {
+          perspective: 900px;
+          perspective-origin: 50% 50%;
+        }
+        .l-rotating-headline .l-hero-flip-letter {
+          display: inline-block;
+          transform-origin: 50% 100%;
+          transform-style: preserve-3d;
+          backface-visibility: hidden;
+          will-change: transform, opacity, filter;
+        }
+        @keyframes inflix-hero-letter-flip-in {
+          from {
+            opacity: 0;
+            transform: rotateX(-70deg) translate3d(0, 14px, 0);
+            filter: blur(3px);
+          }
+          to {
+            opacity: 1;
+            transform: rotateX(0deg) translate3d(0, 0, 0);
+            filter: blur(0);
+          }
+        }
+        @keyframes inflix-hero-letter-flip-out {
+          from {
+            opacity: 1;
+            transform: rotateX(0deg) translate3d(0, 0, 0);
+            filter: blur(0);
+          }
+          to {
+            opacity: 0;
+            transform: rotateX(-70deg) translate3d(0, 14px, 0);
+            filter: blur(3px);
+          }
+        }
+      `}</style>
+      <h1
+        className={`l-h1 l-rotating-headline is-${phase}`}
+        aria-label={`${firstLine} ${secondLine}`}
+      >
+        <span className="l-line" aria-hidden="true">
+          {renderLetters(firstLine, 0)}
+        </span>
+        <span className="l-line" aria-hidden="true">
+          {renderLetters(secondLine, 1)}
+        </span>
+      </h1>
+    </>
   );
 }
-
 
 
 type LandingUser = {
