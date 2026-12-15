@@ -8,6 +8,7 @@ import { iceServers } from './ice.js';
 import { sameSecret, uploadHandler } from './uploads.js';
 import { authHandler } from './auth/http.js';
 import { feedbackHandler } from './feedback.js';
+import { aiAuth, aiRateLimit, aiUpload, aiHandler } from './ai/routes.js';
 const FACEBOOK_HOSTS = new Set([
   'facebook.com',
   'www.facebook.com',
@@ -148,6 +149,15 @@ const io = new Server(server, {
   },
 });
 const { rooms } = attachRooms(io);
+
+app.post(
+  '/api/ai/respond',
+  aiAuth,
+  aiRateLimit,
+  aiUpload,
+  aiHandler,
+);
+
 app.post('/api/upload', express.json(), (req, res) =>
   uploadHandler(req, res, (code, id, token) => {
     const person = rooms.get(code)?.people.get(id);

@@ -757,6 +757,7 @@ async function handleAccountLogout() {
           onAdd={add}
           notify={notify}
           onFullscreen={setFullscreen}
+          roomPanel={panel}
           overlay={
             <FullscreenChat
               notices={notices}

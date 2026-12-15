@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowRight,
+  Camera,
+  Sparkles,
   Film,
   LoaderCircle,
   Maximize2,
@@ -15,6 +17,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type Hls from 'hls.js';
+import InflixAI from './InflixAI';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
 import { createEmbedEngine, embedFor, isSyncedEmbed } from './embeds';
@@ -71,6 +74,7 @@ export default function Player({
   notify,
   overlay,
   onFullscreen,
+  roomPanel = null,
 }: {
   room: Room;
   meId: string;
@@ -82,6 +86,8 @@ export default function Player({
   // Shown over the video in fullscreen (chat and reactions).
   overlay?: React.ReactNode;
   onFullscreen?: (on: boolean) => void;
+  // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
+  roomPanel?: string | null;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const youtubeRef = useRef<HTMLDivElement>(null);
@@ -122,6 +128,36 @@ export default function Player({
     return () => document.removeEventListener('pointerdown', tapped);
   }, [silenced, setSilenced]);
   const [controlsHidden, setControlsHidden] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiButtonVisible, setAiButtonVisible] = useState(true);
+  const [aiImage, setAiImage] = useState<File | null>(null);
+  const [aiOrigin, setAiOrigin] = useState<{ x: number; y: number } | null>(null);
+  const aiTriggerRef = useRef<HTMLButtonElement>(null);
+  const previousRoomPanel = useRef(roomPanel);
+  useEffect(() => {
+    if (previousRoomPanel.current === roomPanel) return;
+    previousRoomPanel.current = roomPanel;
+    // On phones, the dock switches the visible room surface. Close AI in the
+    // same state update so the selected panel is never left behind the AI layer.
+    if (aiOpen && window.matchMedia('(max-width: 640px)').matches) {
+      setAiOpen(false);
+      setAiImage(null);
+    }
+  }, [roomPanel, aiOpen]);
+
+  const openAI = useCallback(() => {
+    const iconRect = aiTriggerRef.current?.getBoundingClientRect();
+    const screenRect = containerRef.current?.querySelector<HTMLElement>('.player-screen')?.getBoundingClientRect();
+    if (iconRect) {
+      const mobile = window.matchMedia('(max-width: 640px)').matches;
+      setAiOrigin({
+        x: iconRect.left + iconRect.width / 2 - (mobile ? 0 : screenRect?.left ?? 0),
+        y: iconRect.top + iconRect.height / 2 - (mobile ? 0 : screenRect?.top ?? 0),
+      });
+    }
+    setAiOpen(true);
+  }, []);
+  const aiWakeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   // iPhones can't put a page element in fullscreen, so the player covers the window instead.
   const [pinned, setPinned] = useState(false);
@@ -744,16 +780,24 @@ export default function Player({
   const wakeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const wake = useCallback(() => {
+    if (aiOpen) return;
+
     const native =
       !!containerRef.current &&
       (document.fullscreenElement ?? document.webkitFullscreenElement) === containerRef.current;
 
     setNativeFullscreen(native);
     setControlsHidden(false);
+    setAiButtonVisible(true);
 
     clearTimeout(wakeTimer.current);
     wakeTimer.current = setTimeout(() => setControlsHidden(true), 10000);
-  }, []);
+
+    clearTimeout(aiWakeTimer.current);
+    if (playback.playing) {
+      aiWakeTimer.current = setTimeout(() => setAiButtonVisible(false), 15000);
+    }
+  }, [aiOpen, playback.playing]);
 
   useEffect(() => {
     document.addEventListener('fullscreenchange', wake);
@@ -763,6 +807,7 @@ export default function Player({
       document.removeEventListener('fullscreenchange', wake);
       document.removeEventListener('webkitfullscreenchange', wake);
       clearTimeout(wakeTimer.current);
+      clearTimeout(aiWakeTimer.current);
     };
   }, [wake]);
   useEffect(() => {
@@ -797,13 +842,170 @@ export default function Player({
       setPinned(true);
     }
   }
+  useEffect(() => {
+    if (!playback.playing) {
+      clearTimeout(aiWakeTimer.current);
+      setAiButtonVisible(true);
+    } else if (!aiOpen) {
+      clearTimeout(aiWakeTimer.current);
+      aiWakeTimer.current = setTimeout(() => setAiButtonVisible(false), 15000);
+    }
+    return () => clearTimeout(aiWakeTimer.current);
+  }, [playback.playing, aiOpen]);
+
+
+  async function captureFrame() {
+    let captureStream: MediaStream | null = null;
+
+    try {
+      let blob: Blob;
+      let timestamp = 0;
+
+      if (embedded) {
+        // YouTube and other embedded players cannot be read directly.
+        // Capture the visible INFLIX browser tab with user permission.
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          throw new Error('Browser tab capture is not supported in this browser.');
+        }
+
+        captureStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+
+        const track = captureStream.getVideoTracks()[0];
+        if (!track || track.readyState !== 'live') {
+          throw new Error('No active screen capture was selected.');
+        }
+
+        const captureVideo = document.createElement('video');
+        captureVideo.muted = true;
+        captureVideo.playsInline = true;
+        captureVideo.srcObject = captureStream;
+
+        await captureVideo.play();
+
+        if (!captureVideo.videoWidth || !captureVideo.videoHeight) {
+          throw new Error('The captured browser tab is not ready.');
+        }
+
+        // Crop the captured tab to the actual player area.
+        const player = containerRef.current;
+        if (!player) throw new Error('The player is unavailable.');
+
+        const rect = player.getBoundingClientRect();
+        const scaleX = captureVideo.videoWidth / window.innerWidth;
+        const scaleY = captureVideo.videoHeight / window.innerHeight;
+
+        const x = Math.max(0, rect.left * scaleX);
+        const y = Math.max(0, rect.top * scaleY);
+        const width = Math.min(
+          rect.width * scaleX,
+          captureVideo.videoWidth - x,
+        );
+        const height = Math.min(
+          rect.height * scaleY,
+          captureVideo.videoHeight - y,
+        );
+
+        if (width <= 0 || height <= 0) {
+          throw new Error('Could not locate the video in the captured tab.');
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(width);
+        canvas.height = Math.round(height);
+
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Screenshot capture is unavailable.');
+
+        context.drawImage(
+          captureVideo,
+          x, y, width, height,
+          0, 0, canvas.width, canvas.height,
+        );
+
+        blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (result) =>
+              result
+                ? resolve(result)
+                : reject(new Error('Could not create screenshot.')),
+            'image/png',
+          );
+        });
+
+        timestamp = engineRef.current?.time() ?? 0;
+      } else {
+        // Preserve the existing direct capture for regular video files.
+        const video = videoRef.current;
+
+        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+          notify('The video frame is not ready to capture yet.');
+          return;
+        }
+
+        timestamp = video.currentTime;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Screenshot capture is unavailable.');
+
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (result) =>
+              result
+                ? resolve(result)
+                : reject(new Error('Could not create screenshot.')),
+            'image/png',
+          );
+        });
+      }
+
+      const file = new File(
+        [blob],
+        `inflix-scene-${Math.round(timestamp)}s.png`,
+        { type: 'image/png' },
+      );
+
+      setAiImage(file);
+      openAI();
+    } catch (error) {
+      console.error('INFLIX screenshot capture failed:', error);
+
+      const message =
+        error instanceof DOMException && error.name === 'NotAllowedError'
+          ? 'Screen capture was cancelled. Please allow tab sharing and try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Screenshot capture failed.';
+
+      notify(message);
+      openAI();
+    } finally {
+      captureStream?.getTracks().forEach((track) => track.stop());
+    }
+  }
+
+
+  const closeAI = () => {
+    setAiOpen(false);
+    setAiImage(null);
+    wake();
+  };
+
   const audio = media?.kind === 'audio' && !embedded;
   const screenClick = () => {
     if (canControl || blocked) void toggle();
   };
   return (
     <div
-      className={`player-shell ${controlsHidden ? 'controls-hidden' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''} ${!media ? 'is-empty' : ''}`}
+      className={`player-shell ${controlsHidden || aiOpen ? 'controls-hidden' : ''} ${aiOpen ? 'ai-open' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''} ${!media ? 'is-empty' : ''}`}
       ref={containerRef}
     >
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
@@ -815,6 +1017,34 @@ export default function Player({
         onPointerDown={wake}
         onKeyDown={wake}
       >
+        {!aiOpen && (
+          <div className="inflix-ai-player-actions">
+            {aiButtonVisible && (
+              <button
+                ref={aiTriggerRef}
+                className="inflix-ai-player-icon inflix-ai-trigger"
+                onClick={openAI}
+                aria-label="Open INFLIX AI"
+                title="INFLIX AI"
+              >
+                <span className="inflix-ai-trigger-glyph" aria-hidden="true">
+                  <Sparkles size={20} strokeWidth={2.1} />
+                  <span className="inflix-ai-trigger-accent" />
+                </span>
+              </button>
+            )}
+            {!!media && !audio && !covered && !xvideos && !controlsHidden && (
+              <button
+                className="inflix-ai-player-icon inflix-ai-camera"
+                onClick={() => void captureFrame()}
+                aria-label="Capture current video frame"
+                title="Capture frame"
+              >
+                <Camera size={18} />
+              </button>
+            )}
+          </div>
+        )}
         <div className="youtube-host" ref={youtubeRef} hidden={!embedded} />
         {/* Keeps taps off YouTube's own player, so it behaves like the <video> below. While
             playback is blocked it steps aside: some phones only start after a tap on YouTube.
@@ -1150,6 +1380,7 @@ export default function Player({
             </div>
           </div>
         )}
+        <InflixAI open={aiOpen} onClose={closeAI} initialImage={aiImage} origin={aiOrigin} />
       </div>
     </div>
   );
