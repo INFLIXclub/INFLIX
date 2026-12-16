@@ -1231,3 +1231,32 @@
   min-height: 0;
   padding-bottom: 24px !important;
 }
+
+/* Mobile keyboard-safe AI conversation layout */
+@media (max-width: 640px) {
+  .inflix-ai-mobile .inflix-ai-content {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+
+  .inflix-ai-mobile .inflix-ai-conversation {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+
+  .inflix-ai-mobile .inflix-ai-messages {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .inflix-ai-mobile .inflix-ai-welcome {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: auto;
+    justify-content: center;
+  }
+}

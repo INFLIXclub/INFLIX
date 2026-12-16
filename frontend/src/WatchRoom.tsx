@@ -106,6 +106,65 @@ export default function WatchRoom({
   const canControl = connected && (isHost || room.everyoneControls);
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
   const [panel, setPanel] = useState<PanelId | null>(null);
+
+  // Track the mobile keyboard independently from the room grid. The room uses
+  // 100svh so the player remains stationary; only the drawer becomes an overlay.
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>('.watch-app');
+    if (!root) return;
+
+    const updateKeyboardLayout = () => {
+      if (!window.matchMedia('(max-width: 640px)').matches) {
+        root.classList.remove('keyboard-open');
+        root.style.removeProperty('--keyboard-panel-top');
+        root.style.removeProperty('--keyboard-inset');
+        return;
+      }
+
+      const stage = root.querySelector<HTMLElement>('.watch-stage');
+      const stageRect = stage?.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const visibleBottom = viewport
+        ? viewport.offsetTop + viewport.height
+        : window.innerHeight;
+      const stableBottom = root.getBoundingClientRect().bottom;
+      const keyboardInset = Math.max(0, Math.round(stableBottom - visibleBottom));
+      const keyboardOpen = keyboardInset > 120;
+
+      root.classList.toggle('keyboard-open', keyboardOpen);
+      if (keyboardOpen && stageRect) {
+        root.style.setProperty('--keyboard-panel-top', `${Math.round(stageRect.bottom + 12)}px`);
+        root.style.setProperty('--keyboard-inset', `${keyboardInset}px`);
+      } else {
+        root.style.setProperty('--keyboard-inset', '0px');
+      }
+    };
+
+    let frame = 0;
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateKeyboardLayout);
+    };
+
+    updateKeyboardLayout();
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener('focusin', scheduleUpdate);
+    window.addEventListener('focusout', scheduleUpdate);
+    window.visualViewport?.addEventListener('resize', scheduleUpdate);
+    window.visualViewport?.addEventListener('scroll', scheduleUpdate);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('focusin', scheduleUpdate);
+      window.removeEventListener('focusout', scheduleUpdate);
+      window.visualViewport?.removeEventListener('resize', scheduleUpdate);
+      window.visualViewport?.removeEventListener('scroll', scheduleUpdate);
+      root.classList.remove('keyboard-open');
+      root.style.removeProperty('--keyboard-panel-top');
+      root.style.removeProperty('--keyboard-inset');
+    };
+  }, []);
   // Which panel's content is on screen: the open one or, while the drawer slides away, the one
   // that was just closed. It is released shortly after, so a closed panel costs nothing.
   const [lastPanel, setLastPanel] = useState<PanelId | null>(null);

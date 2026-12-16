@@ -123,28 +123,53 @@ export default function InflixAI({
   useEffect(() => {
     if (!mounted || !isMobile || phase === 'closing') return;
 
-    const updateBounds = () => {
-      const stage = document.querySelector<HTMLElement>('.watch-app .watch-stage');
-      const drawer = document.querySelector<HTMLElement>('.watch-app .room-drawer.open');
-      const stageRect = stage?.getBoundingClientRect();
-      if (!stageRect) return;
+const updateBounds = () => {
+  const stage = document.querySelector<HTMLElement>('.watch-app .watch-stage');
+  const drawer = document.querySelector<HTMLElement>('.watch-app .room-drawer.open');
+  const stageRect = stage?.getBoundingClientRect();
 
-      const drawerRect = drawer?.getBoundingClientRect();
-      const contentBottom = drawerRect ? Math.max(stageRect.bottom, drawerRect.bottom) : stageRect.bottom;
-      const next = {
-        top: Math.max(0, Math.floor(stageRect.top) - 1),
-        right: Math.max(0, Math.floor(window.innerWidth - stageRect.right)),
-        bottom: Math.max(0, Math.round(window.innerHeight - contentBottom)),
-        left: Math.max(0, Math.floor(stageRect.left)),
-      };
-      setMobileBounds((current) =>
-        current.top === next.top && current.right === next.right &&
-        current.bottom === next.bottom && current.left === next.left ? current : next,
-      );
-    };
+  if (!stageRect) return;
+
+  const drawerRect = drawer?.getBoundingClientRect();
+  const contentBottom = drawerRect
+    ? Math.max(stageRect.bottom, drawerRect.bottom)
+    : stageRect.bottom;
+
+  const viewport = window.visualViewport;
+  const visibleBottom = viewport
+    ? viewport.offsetTop + viewport.height
+    : window.innerHeight;
+  const roomRoot = document.querySelector<HTMLElement>('.watch-app');
+  const stableBottom = roomRoot?.getBoundingClientRect().bottom ?? window.innerHeight;
+
+  const next = {
+    top: Math.max(0, Math.floor(stageRect.top) - 1),
+    right: Math.max(0, Math.floor(window.innerWidth - stageRect.right)),
+    bottom: Math.max(0, Math.round(stableBottom - contentBottom)),
+    left: Math.max(0, Math.floor(stageRect.left)),
+  };
+
+  // Keep the AI panel above the keyboard, measured against the stable room frame.
+  next.bottom = Math.max(
+    next.bottom,
+    Math.round(stableBottom - visibleBottom),
+  );
+
+  setMobileBounds((current) =>
+    current.top === next.top &&
+    current.right === next.right &&
+    current.bottom === next.bottom &&
+    current.left === next.left
+      ? current
+      : next,
+  );
+};
 
     updateBounds();
+
     window.addEventListener('resize', updateBounds);
+    window.visualViewport?.addEventListener('resize', updateBounds);
+    window.visualViewport?.addEventListener('scroll', updateBounds);
     const stage = document.querySelector<HTMLElement>('.watch-app .watch-stage');
     const drawer = document.querySelector<HTMLElement>('.watch-app .room-drawer');
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateBounds) : null;
@@ -153,10 +178,12 @@ export default function InflixAI({
     drawer?.addEventListener('transitionend', updateBounds);
 
     return () => {
-      window.removeEventListener('resize', updateBounds);
-      observer?.disconnect();
-      drawer?.removeEventListener('transitionend', updateBounds);
-    };
+    window.removeEventListener('resize', updateBounds);
+    window.visualViewport?.removeEventListener('resize', updateBounds);
+    window.visualViewport?.removeEventListener('scroll', updateBounds);
+    observer?.disconnect();
+    drawer?.removeEventListener('transitionend', updateBounds);
+  };
   }, [mounted, isMobile, phase]);
 
   useEffect(() => {
