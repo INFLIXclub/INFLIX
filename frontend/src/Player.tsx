@@ -22,7 +22,7 @@ import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
 import { createEmbedEngine, embedFor, isSyncedEmbed } from './embeds';
 import { onStreamChange, shareFiles, streamWaiting, watchFile } from './fileShare';
-import type { DisplayMode, Engine, Playback, Room } from './types';
+import type { DisplayMode, Engine, Identity, Playback, Room } from './types';
 import {
   YT_STATE,
   createYouTubeEngine,
@@ -67,6 +67,7 @@ const QUALITY_LABELS: Record<string, string> = {
 export default function Player({
   room,
   meId,
+  identity,
   canControl,
   canAdd,
   isHost,
@@ -78,6 +79,7 @@ export default function Player({
 }: {
   room: Room;
   meId: string;
+  identity: Identity;
   canControl: boolean;
   canAdd: boolean;
   isHost: boolean;
@@ -1380,7 +1382,14 @@ export default function Player({
             </div>
           </div>
         )}
-        <InflixAI open={aiOpen} onClose={closeAI} initialImage={aiImage} origin={aiOrigin} />
+        <InflixAI
+          open={aiOpen}
+          onClose={closeAI}
+          initialImage={aiImage}
+          origin={aiOrigin}
+          roomCode={room.code}
+          identity={identity}
+        />
       </div>
     </div>
   );

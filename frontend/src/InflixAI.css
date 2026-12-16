@@ -891,7 +891,29 @@
   margin: 0 0 0.65em;
 }.inflix-ai-formatted-message p:last-child {
   margin-bottom: 0;
-}.inflix-ai-formatted-bullet {
+}
+
+.inflix-ai-formatted-message a {
+  color: var(--ai-red, #e5485d);
+  text-decoration: underline;
+  text-decoration-color: rgba(229, 72, 93, 0.45);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+
+.inflix-ai-formatted-message a:hover {
+  color: #ff7183;
+  text-decoration-color: currentColor;
+}
+
+.inflix-ai-formatted-message a:focus-visible {
+  outline: 2px solid var(--ai-red, #e5485d);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.inflix-ai-formatted-bullet {
   position: relative;
   margin: 0.25em 0;
   padding-left: 1em;
@@ -1258,5 +1280,387 @@
     min-height: 0;
     margin: auto;
     justify-content: center;
+  }
+}
+
+/* INFLIX AI — full-width conversation layout */
+.inflix-ai-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+
+.inflix-ai-conversation {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.inflix-ai-messages {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.inflix-ai-assistant-message {
+  max-width: min(85%, 760px);
+}
+
+/* Pending image preview is available on desktop and mobile */
+.inflix-ai-mobile-image-preview {
+  display: flex;
+  position: relative;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 180px;
+  margin: 0 0 10px 12px;
+}
+
+.inflix-ai-mobile-image-preview img {
+  display: block;
+  width: auto;
+  max-width: 180px;
+  max-height: 110px;
+  object-fit: contain;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+}
+
+.inflix-ai-mobile-image-preview button {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  color: #fff;
+  background: rgb(0 0 0 / 75%);
+  border-radius: 50%;
+}
+
+.inflix-ai-composer-wrap.has-pending-image {
+  align-items: stretch;
+}
+
+/* INFLIX AI — centered desktop window */
+@media (min-width: 641px) {
+  .inflix-ai.is-open,
+  .inflix-ai.is-closing {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .inflix-ai .inflix-ai-panel {
+    width: min(1080px, calc(100% - 48px));
+    height: min(760px, calc(100% - 48px));
+    margin: auto;
+    border: 1px solid rgb(255 255 255 / 9%);
+    border-radius: 22px;
+    box-shadow: 0 24px 90px rgb(0 0 0 / 45%);
+  }
+
+  /* Stack the image above the composer, aligned to the left */
+  .inflix-ai .chat-composer-wrap.inflix-ai-composer-wrap.has-pending-image {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .inflix-ai .inflix-ai-mobile-image-preview {
+    display: flex;
+    position: relative;
+    align-self: flex-start;
+    width: 76px;
+    height: 76px;
+    max-width: 76px;
+    margin: 0 0 0 2px;
+    overflow: hidden;
+    border-radius: 13px;
+  }
+
+  .inflix-ai .inflix-ai-mobile-image-preview img {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: cover;
+  }
+
+  .inflix-ai .inflix-ai-composer {
+    width: 100%;
+  }
+}
+
+/* Preserve the existing full-screen mobile experience */
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-panel {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* INFLIX AI — shared-mode header control */
+.inflix-ai-header {
+  position: relative;
+  justify-content: flex-start;
+}
+
+.inflix-ai-header-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.inflix-ai-shared-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  color: #d6d8dd;
+  background: #191c21;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .2s ease, border-color .2s ease;
+}
+
+.inflix-ai-shared-button:hover,
+.inflix-ai-shared-button[aria-expanded="true"] {
+  background: #22262d;
+  border-color: rgb(255 255 255 / 20%);
+}
+
+.inflix-ai-shared-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e5485d;
+  box-shadow: 0 0 7px rgb(229 72 93 / 30%);
+}
+
+.inflix-ai-shared-notice {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 10px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: min(290px, calc(100vw - 40px));
+  padding: 15px;
+  color: #e8e9ec;
+  background: #202329;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 14px;
+  box-shadow: 0 14px 38px rgb(0 0 0 / 35%);
+}
+
+.inflix-ai-shared-notice strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.inflix-ai-shared-notice span {
+  color: #aeb3bd;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.inflix-ai-shared-notice button {
+  align-self: flex-end;
+  padding: 6px 11px;
+  color: #ff8795;
+  background: #34302c;
+  border: 1px solid rgb(229 72 93 / 25%);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+/* INFLIX AI — visual intelligence report */
+.inflix-ai .inflix-ai-report {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  color: #e8eaf0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.inflix-ai .inflix-ai-report-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 15px 17px;
+  background: #202329;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 15px;
+}
+
+.inflix-ai .inflix-ai-report-eyebrow {
+  color: #a6aab3;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+
+.inflix-ai .inflix-ai-report-title {
+  color: #f4f4f5;
+  font-size: 19px;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.inflix-ai .inflix-ai-report-meta {
+  margin: 0;
+  color: #9da2ac;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.inflix-ai .inflix-ai-report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.inflix-ai .inflix-ai-report-section > strong {
+  color: #a1a6b0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.inflix-ai .inflix-ai-report-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-report-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 11px;
+  color: #e1e3e7;
+  background: #202329;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.inflix-ai .inflix-ai-report-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 3px 14px;
+  background: #1b1e23;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 13px;
+}
+
+.inflix-ai .inflix-ai-report-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  color: #cbd0d8;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.inflix-ai .inflix-ai-report-fact + .inflix-ai-report-fact {
+  border-top: 1px solid rgb(255 255 255 / 6%);
+}
+
+.inflix-ai .inflix-ai-report-fact-dot {
+  flex: 0 0 5px;
+  width: 5px;
+  height: 5px;
+  margin-top: 5px;
+  background: #e5485d;
+  border-radius: 50%;
+}
+
+.inflix-ai .inflix-ai-report-confidence {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 12px;
+  padding: 9px 12px;
+  color: #bfc4cd;
+  background: #24282e;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 10px;
+  font-size: 10px;
+  text-transform: none;
+}
+
+.inflix-ai .inflix-ai-report-confidence strong {
+  color: #ff9aa7;
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.inflix-ai .inflix-ai-report-references {
+  gap: 8px;
+}
+
+.inflix-ai .inflix-ai-report-source {
+  color: #d09a9f;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.inflix-ai .inflix-ai-report-source:hover {
+  color: #edb6bc;
+}
+
+.inflix-ai .inflix-ai-report-no-sources {
+  color: #969ca6;
+  font-size: 10px;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-report {
+    gap: 13px;
+  }
+
+  .inflix-ai .inflix-ai-report-primary {
+    padding: 13px 14px;
+  }
+
+  .inflix-ai .inflix-ai-report-title {
+    font-size: 17px;
+  }
+
+  .inflix-ai-shared-button {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 10px;
   }
 }

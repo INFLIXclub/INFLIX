@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 import { attachRooms, positionAt } from '../backend/src/rooms.js';
+import { createMemoryAiSessionStore } from '../backend/src/ai/memorySessions.js';
 
-let http, io, service, url, clients;
+let http, io, service, url, clients, aiSessions;
 const user = (name) => ({ id: randomUUID(), token: randomUUID() + randomUUID(), name });
 const movie = { title: 'A test movie', url: 'https://example.com/movie.mp4', kind: 'video' };
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,7 +23,8 @@ const nextEvent = (socket, name) =>
 beforeEach(async () => {
   http = createServer();
   io = new Server(http);
-  service = attachRooms(io, { graceMs: 120 });
+  aiSessions = createMemoryAiSessionStore();
+  service = attachRooms(io, { graceMs: 120, aiSessions });
   clients = [];
   await new Promise((resolve) => http.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${http.address().port}`;
@@ -348,6 +350,109 @@ test('closing a room clears its state and notifies participants', async () => {
   assert.equal(service.rooms.has(room.code), false);
   assert.equal((await emit(socket, 'playback:sync')).ok, false);
 });
+
+test('leaving deletes only that participant private AI session', async () => {
+  const { host, room, identity: hostIdentity } = await setup();
+  const guestUser = await guest(room);
+
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: hostIdentity.id,
+  });
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: guestUser.identity.id,
+  });
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code,
+    mode: 'shared',
+  });
+
+  await emit(guestUser.socket, 'room:leave');
+
+  assert.equal(
+    await aiSessions.getSession({
+      roomCode: room.code,
+      mode: 'private',
+      participantId: guestUser.identity.id,
+    }),
+    null,
+  );
+  assert.ok(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: hostIdentity.id,
+  }));
+  assert.ok(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'shared',
+  }));
+});
+
+test('reconnecting during the grace period preserves private AI memory', async () => {
+  const { room } = await setup();
+  const original = await guest(room);
+
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: original.identity.id,
+  });
+
+  original.socket.disconnect();
+  await wait(20);
+
+  const restored = await client();
+  const result = await emit(restored, 'room:join', {
+    code: room.code,
+    identity: original.identity,
+  });
+
+  assert.equal(result.ok, true);
+  assert.ok(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: original.identity.id,
+  }));
+});
+
+test('closing a room deletes all private and shared AI sessions', async () => {
+  const { host, room, identity: hostIdentity } = await setup();
+  const guestUser = await guest(room);
+
+  for (const participantId of [hostIdentity.id, guestUser.identity.id]) {
+    await aiSessions.getOrCreateSession({
+      roomCode: room.code,
+      mode: 'private',
+      participantId,
+    });
+  }
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code,
+    mode: 'shared',
+  });
+
+  await emit(host, 'room:close');
+  await wait(20);
+
+  assert.equal(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: hostIdentity.id,
+  }), null);
+  assert.equal(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: guestUser.identity.id,
+  }), null);
+  assert.equal(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'shared',
+  }), null);
+});
+
 test('room size is bounded to eight participants', async () => {
   const { room } = await setup();
   for (let i = 0; i < 7; i++) await guest(room, `Friend ${i}`);

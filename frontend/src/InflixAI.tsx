@@ -1,16 +1,24 @@
-import { useEffect, useRef, useState, type CSSProperties, type TransitionEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type TransitionEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ImagePlus, Plus, Send, Sparkles, X } from 'lucide-react';
+import { Plus, Send, Sparkles, X } from 'lucide-react';
 import './InflixAI.css';
+import type { Identity } from './types';
 
 type InflixAIProps = {
   open: boolean;
   onClose: () => void;
   initialImage?: File | null;
   origin?: { x: number; y: number } | null;
+  roomCode: string;
+  identity: Identity;
 };
 
-type Message = { role: 'user' | 'assistant'; text: string; imageUrl?: string };
+type Message = {
+  role: 'user' | 'assistant';
+  text: string;
+  imageUrl?: string;
+  analysis?: VisualAnalysis;
+};
 type VisualSource = { title: string; url: string; domain: string };
 type VisualAnalysis = {
   title: string;
@@ -25,14 +33,56 @@ type VisualAnalysis = {
 
 
 function formatInline(text: string): ReactNode[] {
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
-  return text.split(pattern).map((part, index) => {
+  const pattern = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+
+  return text.split(pattern).filter(Boolean).map((part, index) => {
+    const markdownLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+
+    if (markdownLink) {
+      try {
+        const url = new URL(markdownLink[2]);
+        if (!['http:', 'https:'].includes(url.protocol)) return part;
+
+        return (
+          <a key={index} href={url.href} target="_blank" rel="noopener noreferrer">
+            {markdownLink[1]}
+          </a>
+        );
+      } catch {
+        return part;
+      }
+    }
+
+    if (/^https?:\/\//i.test(part)) {
+      const match = part.match(/^(https?:\/\/[^\s<>()]*[^\s<>().,!?;:])([.,!?;:]*)$/i);
+      const candidate = match?.[1] || part;
+      const trailing = match?.[2] || '';
+
+      try {
+        const url = new URL(candidate);
+        if (!['http:', 'https:'].includes(url.protocol)) return part;
+
+        return (
+          <Fragment key={index}>
+            <a href={url.href} target="_blank" rel="noopener noreferrer">
+              {candidate}
+            </a>
+            {trailing}
+          </Fragment>
+        );
+      } catch {
+        return part;
+      }
+    }
+
     if (part.startsWith('**') && part.endsWith('**')) {
       return <strong key={index}>{part.slice(2, -2)}</strong>;
     }
+
     if (part.startsWith('*') && part.endsWith('*')) {
       return <em key={index}>{part.slice(1, -1)}</em>;
     }
+
     return part;
   });
 }
@@ -42,14 +92,23 @@ function FormattedMessage({ text }: { text: string }) {
     <div className="inflix-ai-formatted-message">
       {text.split(/\r?\n/).map((line, index) => {
         const bullet = line.match(/^\s*[*•-]\s+(.*)$/);
-        if (bullet) return <div className="inflix-ai-formatted-bullet" key={index}>{formatInline(bullet[1])}</div>;
-        if (!line.trim()) return <div className="inflix-ai-formatted-spacer" key={index} />;
+        if (bullet) {
+          return (
+            <div className="inflix-ai-formatted-bullet" key={index}>
+              {formatInline(bullet[1])}
+            </div>
+          );
+        }
+
+        if (!line.trim()) {
+          return <div className="inflix-ai-formatted-spacer" key={index} />;
+        }
+
         return <p key={index}>{formatInline(line)}</p>;
       })}
     </div>
   );
 }
-
 function isVisualAnalysis(value: unknown): value is VisualAnalysis {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
@@ -65,6 +124,8 @@ export default function InflixAI({
   onClose,
   initialImage = null,
   origin = null,
+  roomCode,
+  identity,
 }: InflixAIProps) {
   const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState<'closed' | 'open' | 'closing'>('closed');
@@ -72,12 +133,10 @@ export default function InflixAI({
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches,
   );
   const [image, setImage] = useState<File | null>(initialImage);
-  const [contextImageUrl, setContextImageUrl] = useState<string | null>(null);
-  const [contextImageName, setContextImageName] = useState('');
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
-  const [analysis, setAnalysis] = useState<VisualAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showSharedNotice, setShowSharedNotice] = useState(false);
   const [mobileBounds, setMobileBounds] = useState({ top: 0, right: 12, bottom: 76, left: 12 });
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -230,24 +289,18 @@ const updateBounds = () => {
     };
   }, [open]);
 
-  useEffect(() => {
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-    objectUrl.current = null;
-    if (initialImage) {
-      lastContextFile.current = initialImage;
-      objectUrl.current = URL.createObjectURL(initialImage);
-      setImage(initialImage);
-      setContextImageUrl(objectUrl.current);
-      setContextImageName(initialImage.name || 'Uploaded image');
-      setAnalysis(null);
-    } else if (!open) {
-      lastContextFile.current = null;
-      setImage(null);
-      setContextImageUrl(null);
-      setContextImageName('');
-      setAnalysis(null);
-    }
-  }, [initialImage, open]);
+useEffect(() => {
+  if (!initialImage) return;
+
+  if (objectUrl.current) {
+    URL.revokeObjectURL(objectUrl.current);
+  }
+
+  objectUrl.current = URL.createObjectURL(initialImage);
+  lastContextFile.current = initialImage;
+
+  setImage(initialImage);
+}, [initialImage]);
 
   useEffect(() => () => {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
@@ -267,10 +320,7 @@ const updateBounds = () => {
   const removeImage = () => {
     setImage(null);
     lastContextFile.current = null;
-    setContextImageUrl(null);
-    setContextImageName('');
-    setAnalysis(null);
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     objectUrl.current = null;
     if (fileInput.current) fileInput.current.value = '';
   };
@@ -289,95 +339,126 @@ const updateBounds = () => {
     objectUrl.current = URL.createObjectURL(file);
     lastContextFile.current = file;
     setImage(file);
-    setContextImageUrl(objectUrl.current);
-    setContextImageName(file.name || 'Uploaded image');
-    setAnalysis(null);
     if (fileInput.current) fileInput.current.value = '';
   };
 
-  const submit = async () => {
-    const question = prompt.trim() || 'What can you tell me about this image?';
-    if (loading) return;
 
-    // A newly attached image takes priority. Otherwise reuse the last image
-    // as visual context for follow-up questions without asking for re-upload.
-    const requestImage = image || lastContextFile.current;
-    const isNewImage = Boolean(image);
-    if (!requestImage) {
-      setMessages((current) => [...current, {
-        role: 'assistant',
-        text: 'Ask me anything. If your question is about something visual, attach an image first.',
-      }]);
-      return;
-    }
-    if (requestImage.size > 8 * 1024 * 1024) {
-      window.alert('Please choose an image smaller than 8 MB.');
-      return;
-    }
+const submit = async () => {
+  if (loading) return;
 
-    const sentImageUrl = image
-      ? (objectUrl.current || URL.createObjectURL(image))
-      : undefined;
-    if (sentImageUrl) sentImageUrls.current.push(sentImageUrl);
+  // Keep existing image follow-up support.
+  // Remove the image using the sidebar X button to switch to normal chat.
+  const requestImage = image ?? lastContextFile.current;
+  const question = prompt.trim() || (
+    image ? 'What can you tell me about this image?' : ''
+  );
 
-    setMessages((current) => [...current, {
+  if (!question) return;
+
+  if (requestImage && requestImage.size > 8 * 1024 * 1024) {
+    window.alert('Please choose an image smaller than 8 MB.');
+    return;
+  }
+
+  const isNewImage = Boolean(image);
+
+  const sentImageUrl = image
+    ? (objectUrl.current || URL.createObjectURL(image))
+    : undefined;
+
+  if (sentImageUrl) {
+    sentImageUrls.current.push(sentImageUrl);
+  }
+
+  setMessages((current) => [
+    ...current,
+    {
       role: 'user',
       text: question,
       ...(sentImageUrl ? { imageUrl: sentImageUrl } : {}),
-    }]);
+    },
+  ]);
 
-    setPrompt('');
-    if (image) {
-      setImage(null);
-      objectUrl.current = null;
-      if (fileInput.current) fileInput.current.value = '';
+  setPrompt('');
+
+  if (image) {
+    setImage(null);
+    objectUrl.current = null;
+
+    if (fileInput.current) {
+      fileInput.current.value = '';
     }
-    setLoading(true);
+  }
 
-    try {
-      const formData = new FormData();
+  setLoading(true);
+
+  try {
+    const formData = new FormData();
+
+    if (requestImage) {
       formData.append('image', requestImage);
-      formData.append('question', question);
-
-      const history = messages.map((message) => ({
-        role: message.role,
-        content: message.text,
-      }));
-
-      formData.append('history', JSON.stringify(history));
-      formData.append('newImage', String(isNewImage));
-
-      const response = await fetch('/api/ai/respond', {
-        method: 'POST',
-        credentials: 'same-origin',
-        body: formData,
-      });
-      const data: { answer?: string; analysis?: unknown; error?: string } =
-        await response.json().catch(() => ({}));
-
-      if (!response.ok) throw new Error(data.error || 'INFLIX AI could not process your question.');
-
-      // Update the visual report whenever the AI returns a valid analysis.
-      // This allows corrections and new facts from follow-up questions
-      // to update the report instead of leaving outdated information.
-      if (isVisualAnalysis(data.analysis)) {
-        setAnalysis(data.analysis);
-      }
-      setMessages((current) => [...current, {
-        role: 'assistant',
-        text: data.answer || (isVisualAnalysis(data.analysis)
-          ? data.analysis.answer
-          : 'I could not identify anything clearly in this image.'),
-      }]);
-    } catch (error) {
-      setMessages((current) => [...current, {
-        role: 'assistant',
-        text: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
-      }]);
-    } finally {
-      setLoading(false);
     }
-  };
+
+    formData.append('question', question);
+
+    const history = messages.map((message) => ({
+      role: message.role,
+      content: message.text,
+    }));
+
+    formData.append('history', JSON.stringify(history));
+    formData.append('newImage', String(isNewImage));
+
+    const response = await fetch('/api/ai/respond', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-INFLIX-Room-Code': roomCode,
+        'X-INFLIX-Participant-Id': identity.id,
+        'X-INFLIX-Participant-Token': identity.token,
+      },
+      body: formData,
+    });
+
+    const data: {
+      answer?: string;
+      analysis?: unknown;
+      error?: string;
+    } = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.error || 'INFLIX AI could not process your message.'
+      );
+    }
+
+    const responseAnalysis = isVisualAnalysis(data.analysis)
+      ? data.analysis
+      : undefined;
+
+    setMessages((current) => [
+      ...current,
+      {
+        role: 'assistant',
+        text: data.answer || responseAnalysis?.answer || 'I could not generate a response. Please try again.',
+        ...(responseAnalysis ? { analysis: responseAnalysis } : {}),
+      },
+    ]);
+  } catch (error) {
+    setMessages((current) => [
+      ...current,
+      {
+        role: 'assistant',
+        text: error instanceof Error
+          ? error.message
+          : 'Something went wrong. Please try again.',
+      },
+    ]);
+  } finally {
+    setLoading(false);
+  }
+};
+
 
   const requestClose = () => {
     if (phase !== 'closing') setPhase('closing');
@@ -395,8 +476,7 @@ const updateBounds = () => {
     setPhase('closed');
   };
 
-  const renderReport = () => {
-    if (!analysis) return null;
+  const renderReport = (analysis: VisualAnalysis) => {
     const validSources = analysis.sources.filter((item) =>
       typeof item.url === 'string' && /^https?:\/\//i.test(item.url),
     );
@@ -404,30 +484,45 @@ const updateBounds = () => {
 
     return (
       <section className="inflix-ai-report" aria-label="Visual intelligence report">
-        <div className="inflix-ai-report-title">{analysis.title || 'Visual analysis'}</div>
-        <div className="inflix-ai-report-meta">
-          {[analysis.category, analysis.source].filter(Boolean).join(' · ') || 'Image analysis'}
+        <div className="inflix-ai-report-primary">
+          <span className="inflix-ai-report-eyebrow">IDENTIFICATION</span>
+          <div className="inflix-ai-report-title">{analysis.title || 'Visual analysis'}</div>
+          <div className="inflix-ai-report-meta">
+            {[analysis.category, analysis.source].filter(Boolean).join(' · ') || 'Image analysis'}
+          </div>
         </div>
+
         {analysis.identities.length > 0 && (
           <div className="inflix-ai-report-section">
             <strong>IDENTIFIED</strong>
-            {analysis.identities.map((item, index) => <div className="inflix-ai-report-item" key={`identity-${index}`}>{item}</div>)}
+            <div className="inflix-ai-report-pills">
+              {analysis.identities.map((item, index) => (
+                <span className="inflix-ai-report-pill" key={`identity-${index}`}>{item}</span>
+              ))}
+            </div>
           </div>
         )}
+
         {analysis.facts.length > 0 && (
           <div className="inflix-ai-report-section">
-            <strong>INFORMATION</strong>
-            {analysis.facts.map((item, index) => (
-              <div className="inflix-ai-report-item" key={`fact-${index}`}>
-                {item}
-              </div>
-            ))}
+            <strong>KEY INFORMATION</strong>
+            <div className="inflix-ai-report-facts">
+              {analysis.facts.map((item, index) => (
+                <div className="inflix-ai-report-fact" key={`fact-${index}`}>
+                  <span className="inflix-ai-report-fact-dot" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
-        <div className="inflix-ai-report-confidence">
-          Confidence: {analysis.confidence || 'uncertain'}
+
+        <div className={`inflix-ai-report-confidence confidence-${analysis.confidence || 'uncertain'}`}>
+          <span>Confidence</span>
+          <strong>{analysis.confidence || 'uncertain'}</strong>
         </div>
-        <div className="inflix-ai-report-section">
+
+        <div className="inflix-ai-report-section inflix-ai-report-references">
           <strong>REFERENCES</strong>
           {validSources.length > 0 ? validSources.map((item, index) => (
             <a className="inflix-ai-report-source" href={item.url} target="_blank" rel="noopener noreferrer" key={`${item.url}-${index}`}>
@@ -483,50 +578,32 @@ const updateBounds = () => {
             </span>
           </button>
           <div className="inflix-ai-brand"><div><strong>INFLIX AI</strong></div></div>
+          <div className="inflix-ai-header-actions">
+            <button
+              type="button"
+              className="inflix-ai-shared-button"
+              onClick={() => setShowSharedNotice((current) => !current)}
+              aria-expanded={showSharedNotice}
+            >
+              <span className="inflix-ai-shared-indicator" />
+              Shared AI
+            </button>
+            {showSharedNotice && (
+              <div className="inflix-ai-shared-notice" role="status">
+                <strong>Shared AI is coming soon</strong>
+                <span>
+                  Your conversation is still private. Shared conversations
+                  will only begin after you explicitly switch modes and confirm.
+                </span>
+                <button type="button" onClick={() => setShowSharedNotice(false)}>
+                  Got it
+                </button>
+              </div>
+            )}
+          </div>
         </header>
 
         <div className="inflix-ai-content">
-          <aside className="inflix-ai-context">
-            <div className="inflix-ai-context-heading">
-              MAJOR INFORMATION
-            </div>
-
-            <div className="inflix-ai-context-body">
-              {contextImageUrl ? (
-                <div className="inflix-ai-image-card">
-                  <img src={contextImageUrl} alt="Image being analyzed" />
-                  <div className="inflix-ai-image-meta">
-                    <span>{contextImageName}</span>
-                    <button
-                      type="button"
-                      onClick={removeImage}
-                      aria-label="Remove image"
-                    >
-                      <X size={15} />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  className="inflix-ai-upload-card"
-                  type="button"
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <ImagePlus size={23} />
-                  <strong>Bring a moment into focus</strong>
-                  <span>Upload a screenshot or image to explore it.</span>
-                  <span className="inflix-ai-upload-action">Choose image</span>
-                </button>
-              )}
-
-              {renderReport()}
-
-              <div className="inflix-ai-context-note">
-                <Sparkles size={15} />
-                <span>Explore scenes, characters, places and details.</span>
-              </div>
-            </div>
-          </aside>
 
           <main className="inflix-ai-conversation">
             <div className="inflix-ai-messages">
@@ -553,16 +630,17 @@ const updateBounds = () => {
                 ) : (
                   <div className="inflix-ai-assistant-message" key={index}>
                     <FormattedMessage text={message.text} />
+                    {message.analysis && renderReport(message.analysis)}
                   </div>
                 )
               ))}
-              {isMobile && renderReport()}
+
               {loading && <div className="inflix-ai-assistant-message">INFLIX AI is thinking...</div>}
               <div ref={messagesEndRef} aria-hidden="true" />
             </div>
 
-            <div className={`chat-composer-wrap inflix-ai-composer-wrap${isMobile && image && objectUrl.current ? ' has-pending-image' : ''}`}>
-              {isMobile && image && objectUrl.current && (
+            <div className={`chat-composer-wrap inflix-ai-composer-wrap${image && objectUrl.current ? ' has-pending-image' : ''}`}>
+              {image && objectUrl.current && (
                 <div className="inflix-ai-mobile-image-preview">
                   <img src={objectUrl.current} alt="Image attached for analysis" />
                   <button type="button" onClick={removeImage} aria-label="Remove attached image" title="Remove image"><X size={14} /></button>

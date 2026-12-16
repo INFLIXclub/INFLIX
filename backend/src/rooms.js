@@ -85,6 +85,7 @@ export function attachRooms(
     graceMs = 90_000,
     callGraceMs = 15_000,
     emptyMs = EMPTY_MS,
+    aiSessions = null,
     // Rooms one address may create in a minute. The browser tests create more than that.
     createLimit = Number(process.env.ROOM_CREATE_LIMIT) || 12,
   } = {},
@@ -107,6 +108,7 @@ export function attachRooms(
   const discard = (room) => {
     rooms.delete(room.code);
     void deleteUploads(droppedUploads(room.playlist, []));
+    void aiSessions?.deleteRoomSessions(room.code).catch(() => {});
   };
   const endRoom = (room, message) => {
     io.to(room.code).emit('room:ended', { message });
@@ -121,6 +123,7 @@ export function attachRooms(
     }
     rooms.delete(room.code);
     void deleteUploads(droppedUploads(room.playlist, []));
+    void aiSessions?.deleteRoomSessions(room.code).catch(() => {});
   };
   const system = (room, text) => {
     room.messages.push({ id: randomUUID(), name: 'inflix', text, at: Date.now(), system: true });
@@ -132,6 +135,7 @@ export function attachRooms(
     clearTimeout(person.timer);
     timers.delete(person.timer);
     room.people.delete(id);
+    void aiSessions?.deletePrivateSession(room.code, id).catch(() => {});
     room.queueAccess = room.queueAccess.filter((p) => p !== id);
     system(room, `${person.name} left the room.`);
     if (!room.people.size) {

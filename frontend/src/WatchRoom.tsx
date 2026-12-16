@@ -810,6 +810,7 @@ async function handleAccountLogout() {
         <Player
           room={room}
           meId={identity.id}
+          identity={identity}
           isHost={isHost}
           canControl={canControl}
           canAdd={canAdd}

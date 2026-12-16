@@ -13,6 +13,7 @@ import {
   positionAt,
 } from './rooms.js';
 import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
+import { createAiSessionStore } from './ai/sessions.js';
 
 const identitySchema = z.object({
   id: z.string().uuid(),
@@ -34,11 +35,18 @@ const key = (code) => `inflix:room:${code}`;
 const lockKey = (code) => `inflix:lock:${code}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function isRoomMember(redis, code, id, token) {
-  if (!codeSchema.safeParse(code).success || typeof id !== 'string') return false;
+export async function getRoomMember(redis, code, id, token) {
+  if (!codeSchema.safeParse(code).success || typeof id !== 'string') return null;
   const json = await redis.get(key(code));
   const person = json ? JSON.parse(json).people[id] : null;
-  return !!person && sameSecret(person.token, token);
+
+  if (!person || !sameSecret(person.token, token)) return null;
+
+  return { id: person.id, name: person.name };
+}
+
+export async function isRoomMember(redis, code, id, token) {
+  return !!(await getRoomMember(redis, code, id, token));
 }
 
 export async function attachRedisRooms(
@@ -55,6 +63,10 @@ export async function attachRedisRooms(
   const redis = new RedisClass(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 10_000 });
   const subscriber = redis.duplicate();
   await Promise.all([redis.ping(), subscriber.ping()]);
+  const aiSessions = createAiSessionStore(redis, {
+    ttlSeconds: Math.ceil(emptyMs / 1000),
+    getRoomTtlSeconds: async (roomCode) => redis.ttl(key(roomCode)),
+  });
   io.adapter(createAdapter(redis, subscriber));
   const timers = new Map();
   const read = async (code) => {
@@ -117,11 +129,14 @@ export async function attachRedisRooms(
     }
     if (!acquired) throw new Error('This room is busy. Please try again.');
     let result,
-      dropped = [];
+      dropped = [],
+      removedParticipants = [],
+      roomDeleted = false;
     try {
       const room = await read(code);
       if (!room)
         throw new Error('That room could not be found. Check the code or create a new one.');
+      const beforeParticipants = Object.keys(room.people);
       prune(room);
       const before = [...room.playlist];
       const value = await handler(room);
@@ -130,6 +145,8 @@ export async function attachRedisRooms(
       // so people whose connections dropped (locked phones, say) find it again.
       const people = Object.keys(room.people).length;
       const open = !room.closed && (people > 0 || room.playback.playing);
+      removedParticipants = beforeParticipants.filter((id) => !room.people[id]);
+      roomDeleted = !open;
       if (open)
         await redis.set(
           key(code),
@@ -148,6 +165,22 @@ export async function attachRedisRooms(
         token,
       );
     }
+    for (const participantId of removedParticipants) {
+      try {
+        await aiSessions.deletePrivateSession(code, participantId);
+      } catch (error) {
+        console.error('Could not clean up private AI session:', error);
+      }
+    }
+
+    if (roomDeleted) {
+      try {
+        await aiSessions.deleteRoomSessions(code);
+      } catch (error) {
+        console.error('Could not clean up room AI sessions:', error);
+      }
+    }
+
     await deleteUploads(dropped);
     return result;
   }
@@ -541,6 +574,7 @@ export async function attachRedisRooms(
   });
   return {
     redis,
+    aiSessions,
     async dispose() {
       for (const timer of timers.values()) clearTimeout(timer);
       await Promise.all([redis.quit(), subscriber.quit()]);

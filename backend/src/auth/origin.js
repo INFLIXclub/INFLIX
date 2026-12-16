@@ -10,25 +10,28 @@ function normalizeOrigin(value) {
   }
 }
 
+
 export function isAllowedAuthOrigin(req) {
   const requestOrigin = normalizeOrigin(req.headers?.origin);
 
   // Browser-based authentication POST requests must include Origin.
   if (!requestOrigin) return false;
 
-  const configuredOrigin = normalizeOrigin(process.env.APP_ORIGIN);
+  const configuredOrigins = (process.env.APP_ORIGIN || '')
+    .split(',')
+    .map((value) => normalizeOrigin(value.trim()))
+    .filter(Boolean);
 
-  if (configuredOrigin && requestOrigin === configuredOrigin) {
+  if (configuredOrigins.includes(requestOrigin)) {
     return true;
   }
 
   const host = req.headers?.host;
   if (typeof host !== 'string' || !host) return false;
 
-  // Vercel terminates HTTPS before forwarding requests to serverless functions.
   const protocol = process.env.VERCEL
     ? 'https:'
-    : req.protocol === 'https'
+    : req.protocol === 'https:'
       ? 'https:'
       : 'http:';
 

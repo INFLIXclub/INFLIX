@@ -6,6 +6,7 @@ import { consumeRateLimit } from '../auth/services/rateLimit.js';
 import { isAllowedAuthOrigin } from '../auth/origin.js';
 import { analyzeImage } from './vision.js';
 import { normalizeHistory } from './memory.js';
+import { chatWithInflix } from './chat.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -28,30 +29,62 @@ const upload = multer({
   },
 });
 
-export function aiAuth(req, res, next) {
-  if (!isAllowedAuthOrigin(req)) {
-    return res.status(403).json({ error: 'Request origin not allowed.' });
-  }
+export function createAiAuth(verifyRoomMember) {
+  return function aiAuth(req, res, next) {
+    if (!isAllowedAuthOrigin(req)) {
+      return res.status(403).json({ error: 'Request origin not allowed.' });
+    }
 
-  const token = readSessionCookie(req.headers?.cookie);
+    const roomCode = req.headers?.['x-inflix-room-code'];
+    const participantId = req.headers?.['x-inflix-participant-id'];
+    const participantToken = req.headers?.['x-inflix-participant-token'];
 
-  if (!token) {
-    return res.status(401).json({ error: 'Please sign in to use INFLIX AI.' });
-  }
+    if (!roomCode || !participantId || !participantToken || !verifyRoomMember) {
+      return res.status(401).json({
+        error: 'Join an INFLIX room to use INFLIX AI.',
+      });
+    }
 
-  getSession(token)
-    .then((session) => {
-      if (!session) {
-        return res.status(401).json({
-          error: 'Your session has expired. Please sign in again.',
-        });
-      }
+    Promise.resolve()
+      .then(() => verifyRoomMember(roomCode, participantId, participantToken))
+      .then(async (participant) => {
+        if (
+          !participant ||
+          participant.id !== participantId ||
+          typeof participant.name !== 'string'
+        ) {
+          return res.status(401).json({
+            error: 'Your room access has expired. Rejoin the room to use INFLIX AI.',
+          });
+        }
 
-      req.aiUser = session.user;
-      next();
-    })
-    .catch(next);
+        const accountToken = readSessionCookie(req.headers?.cookie);
+        let user = { id: `guest:${participant.id}` };
+
+        if (accountToken) {
+          const session = await getSession(accountToken);
+
+          if (!session) {
+            return res.status(401).json({
+              error: 'Your session has expired. Please sign in again.',
+            });
+          }
+
+          user = session.user;
+        }
+
+        req.aiUser = user;
+        req.aiParticipant = {
+          id: participant.id,
+          name: participant.name,
+        };
+        req.aiRoomCode = roomCode;
+        next();
+      })
+      .catch(next);
+  };
 }
+export const aiAuth = createAiAuth();
 
 export async function aiRateLimit(req, res, next) {
   try {
@@ -90,12 +123,9 @@ export function aiUpload(req, res, next) {
   });
 }
 
+
 export async function aiHandler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-
-  if (!req.file) {
-    return res.status(400).json({ error: 'Please upload an image.' });
-  }
 
   let history = [];
 
@@ -109,19 +139,40 @@ export async function aiHandler(req, res) {
     }
   }
 
-  try {
-    const analysis = await analyzeImage({
-    imageBuffer: req.file.buffer,
-    mimeType: req.file.mimetype,
-    question: req.body.question,
-    history,
-    newImage: req.body.newImage === 'true',
-  });
+  const question = typeof req.body?.question === 'string'
+    ? req.body.question.trim().slice(0, 4000)
+    : '';
 
-    return res.json({
-      answer: analysis.answer,
-      analysis,
+  if (!req.file && !question) {
+    return res.status(400).json({
+      error: 'Please enter a message or upload an image.',
     });
+  }
+
+  try {
+    // Image analysis
+    if (req.file) {
+      const analysis = await analyzeImage({
+        imageBuffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        question: question || 'What can you tell me about this image?',
+        history,
+        newImage: req.body.newImage === 'true',
+      });
+
+      return res.json({
+        answer: analysis.answer,
+        analysis,
+      });
+    }
+
+    // Normal text conversation
+    const answer = await chatWithInflix({
+      question,
+      history,
+    });
+
+    return res.json({ answer });
 
   } catch (error) {
     console.error('INFLIX AI error:', error);
@@ -137,8 +188,7 @@ export async function aiHandler(req, res) {
     }
 
     return res.status(500).json({
-      error: 'INFLIX AI could not analyze this image. Please try again.',
+      error: 'INFLIX AI could not process your message. Please try again.',
     });
   }
-
 }

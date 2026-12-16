@@ -1,10 +1,22 @@
 
+import Redis from 'ioredis';
+import { getRoomMember } from '../../backend/src/redisRooms.js';
 import {
-  aiAuth,
+  createAiAuth,
   aiRateLimit,
   aiUpload,
   aiHandler,
 } from '../../backend/src/ai/routes.js';
+
+let redis;
+
+const aiAuth = createAiAuth((roomCode, participantId, participantToken) => {
+  redis ??= new Redis(process.env.REDIS_URL || process.env.KV_URL, {
+    maxRetriesPerRequest: 1,
+  });
+
+  return getRoomMember(redis, roomCode, participantId, participantToken);
+});
 
 export const config = {
   api: {
