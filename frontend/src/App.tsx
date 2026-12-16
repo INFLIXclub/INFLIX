@@ -873,17 +873,17 @@ useEffect(() => {
 
     document.title = room
 
-      ? `${room.name} · inflix`
+      ? `${room.name} · INFLIX`
 
       : screen === 'create'
 
-        ? 'Create a room · inflix'
+        ? 'Create a room · INFLIX'
 
         : screen === 'join'
 
-          ? 'Join a room · inflix'
+          ? 'Join a room · INFLIX'
 
-          : 'inflix - A little closer, wherever you are.';
+          : 'INFLIX - A New Dimension of Entertainment';
 
   }, [room?.name, !!room, screen]);
 
