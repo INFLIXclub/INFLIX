@@ -351,7 +351,7 @@ test('closing a room clears its state and notifies participants', async () => {
   assert.equal((await emit(socket, 'playback:sync')).ok, false);
 });
 
-test('leaving deletes only that participant private AI session', async () => {
+test('leaving a room does not delete that participant private AI session', async () => {
   const { host, room, identity: hostIdentity } = await setup();
   const guestUser = await guest(room);
 
@@ -372,14 +372,11 @@ test('leaving deletes only that participant private AI session', async () => {
 
   await emit(guestUser.socket, 'room:leave');
 
-  assert.equal(
-    await aiSessions.getSession({
-      roomCode: room.code,
-      mode: 'private',
-      participantId: guestUser.identity.id,
-    }),
-    null,
-  );
+  assert.ok(await aiSessions.getSession({
+    roomCode: room.code,
+    mode: 'private',
+    participantId: guestUser.identity.id,
+  }));
   assert.ok(await aiSessions.getSession({
     roomCode: room.code,
     mode: 'private',
@@ -389,6 +386,38 @@ test('leaving deletes only that participant private AI session', async () => {
     roomCode: room.code,
     mode: 'shared',
   }));
+});
+
+
+test('a newly joined participant sees only shared AI messages created after joining', async () => {
+  const { room, identity: hostIdentity } = await setup();
+  await aiSessions.getOrCreateSession({ roomCode: room.code, mode: 'shared' });
+  await aiSessions.appendMessage({
+    roomCode: room.code,
+    mode: 'shared',
+    authorParticipantId: hostIdentity.id,
+    role: 'user',
+    content: 'Message before the guest joined',
+  });
+
+  const guestUser = await guest(room);
+  const cursor = await aiSessions.getParticipantVisibilityVersion({
+    roomCode: room.code,
+    participantId: guestUser.identity.id,
+  });
+  await aiSessions.appendMessage({
+    roomCode: room.code,
+    mode: 'shared',
+    authorParticipantId: hostIdentity.id,
+    role: 'assistant',
+    content: 'Message after the guest joined',
+  });
+
+  const session = await aiSessions.getSession({ roomCode: room.code, mode: 'shared' });
+  assert.deepEqual(
+    session.messages.filter((message) => message.sequence > cursor).map((message) => message.content),
+    ['Message after the guest joined'],
+  );
 });
 
 test('reconnecting during the grace period preserves private AI memory', async () => {
@@ -416,6 +445,52 @@ test('reconnecting during the grace period preserves private AI memory', async (
     mode: 'private',
     participantId: original.identity.id,
   }));
+});
+
+
+test('leaving and rejoining preserves private memory and the original shared visibility boundary', async () => {
+  const { room, identity: hostIdentity } = await setup();
+  await aiSessions.getOrCreateSession({ roomCode: room.code, mode: 'shared' });
+  await aiSessions.appendMessage({
+    roomCode: room.code, mode: 'shared', authorParticipantId: hostIdentity.id,
+    role: 'user', content: 'Before the guest joined',
+  });
+  const guestUser = await guest(room);
+  const originalCursor = await aiSessions.getParticipantVisibilityVersion({
+    roomCode: room.code, participantId: guestUser.identity.id,
+  });
+  await aiSessions.getOrCreateSession({
+    roomCode: room.code, mode: 'private', participantId: guestUser.identity.id,
+  });
+  await emit(guestUser.socket, 'room:leave');
+
+  await aiSessions.appendMessage({
+    roomCode: room.code, mode: 'shared', authorParticipantId: hostIdentity.id,
+    role: 'assistant', content: 'While the guest was away',
+  });
+  const restored = await client();
+  const result = await emit(restored, 'room:join', { code: room.code, identity: guestUser.identity });
+  assert.equal(result.ok, true);
+  assert.equal(await aiSessions.getParticipantVisibilityVersion({
+    roomCode: room.code, participantId: guestUser.identity.id,
+  }), originalCursor);
+  assert.ok(await aiSessions.getSession({
+    roomCode: room.code, mode: 'private', participantId: guestUser.identity.id,
+  }));
+});
+
+test('a participant cannot reclaim another participant ID with a different token after leaving', async () => {
+  const { room } = await setup();
+  const guestUser = await guest(room);
+  await emit(guestUser.socket, 'room:leave');
+
+  const impostor = await client();
+  const result = await emit(impostor, 'room:join', {
+    code: room.code,
+    identity: { ...guestUser.identity, token: 'z'.repeat(48) },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /identity is already registered/);
 });
 
 test('closing a room deletes all private and shared AI sessions', async () => {

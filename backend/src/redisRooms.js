@@ -14,6 +14,7 @@ import {
 } from './rooms.js';
 import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
 import { createAiSessionStore } from './ai/sessions.js';
+import { cleanupAiRoom } from './ai/cleanup.js';
 
 const identitySchema = z.object({
   id: z.string().uuid(),
@@ -130,13 +131,11 @@ export async function attachRedisRooms(
     if (!acquired) throw new Error('This room is busy. Please try again.');
     let result,
       dropped = [],
-      removedParticipants = [],
       roomDeleted = false;
     try {
       const room = await read(code);
       if (!room)
         throw new Error('That room could not be found. Check the code or create a new one.');
-      const beforeParticipants = Object.keys(room.people);
       prune(room);
       const before = [...room.playlist];
       const value = await handler(room);
@@ -145,7 +144,6 @@ export async function attachRedisRooms(
       // so people whose connections dropped (locked phones, say) find it again.
       const people = Object.keys(room.people).length;
       const open = !room.closed && (people > 0 || room.playback.playing);
-      removedParticipants = beforeParticipants.filter((id) => !room.people[id]);
       roomDeleted = !open;
       if (open)
         await redis.set(
@@ -155,6 +153,13 @@ export async function attachRedisRooms(
           people ? 6 * 3600 : Math.ceil(emptyMs / 1000),
         );
       else await redis.del(key(code));
+      if (open) {
+        try {
+          await aiSessions.touchRoom(code, people ? 6 * 3600 : Math.ceil(emptyMs / 1000));
+        } catch (error) {
+          console.error('Could not refresh AI room retention:', error);
+        }
+      }
       dropped = droppedUploads(before, open ? room.playlist : []);
       result = { value, room };
     } finally {
@@ -165,19 +170,11 @@ export async function attachRedisRooms(
         token,
       );
     }
-    for (const participantId of removedParticipants) {
-      try {
-        await aiSessions.deletePrivateSession(code, participantId);
-      } catch (error) {
-        console.error('Could not clean up private AI session:', error);
-      }
-    }
-
     if (roomDeleted) {
       try {
-        await aiSessions.deleteRoomSessions(code);
+        await cleanupAiRoom(code, aiSessions);
       } catch (error) {
-        console.error('Could not clean up room AI sessions:', error);
+        console.error('Could not clean up room AI data:', error);
       }
     }
 
@@ -284,6 +281,18 @@ export async function attachRedisRooms(
         }
       }
       if (!room) throw new Error('Could not create a room. Please try again.');
+      try {
+        await aiSessions.registerParticipant({
+          roomCode: room.code,
+          participantId: input.identity.id,
+          participantToken: input.identity.token,
+          existingParticipant: false,
+        });
+      } catch (error) {
+        await redis.del(key(room.code));
+        await cleanupAiRoom(room.code, aiSessions).catch(() => {});
+        throw error;
+      }
       socket.data = { code: room.code, personId: input.identity.id };
       await socket.join(room.code);
       broadcast(room);
@@ -295,29 +304,70 @@ export async function attachRedisRooms(
         .parse(data);
       if (socket.data.code && socket.data.code !== input.code)
         throw new Error('Leave your current room first.');
-      const { value: oldSocketId, room } = await mutate(input.code, (room) => {
-        const existing = room.people[input.identity.id];
-        if (existing && !sameSecret(existing.token, input.identity.token))
-          throw new Error('This session could not be restored. Please open a new tab.');
-        if (room.banned.includes(input.identity.id))
-          throw new Error('You were removed from this room.');
-        // Everyone had left a room that was still playing: whoever returns first hosts it.
-        const empty = !Object.keys(room.people).length;
-        if (room.locked && !existing && !empty)
-          throw new Error('This room is locked. Ask the host to unlock it.');
-        if (Object.keys(room.people).length >= 8 && !existing)
-          throw new Error('This room is full (8 people).');
-        if (empty) room.hostId = input.identity.id;
-        const oldId = existing?.socketId;
-        room.people[input.identity.id] = {
-          ...input.identity,
-          socketId: socket.id,
-          online: true,
-          ...input.call,
-        };
-        if (!existing) system(room, `${input.identity.name} joined. Make yourself at home!`);
-        return oldId;
+      const identityStatus = await aiSessions.verifyParticipantIdentity({
+        roomCode: input.code,
+        participantId: input.identity.id,
+        participantToken: input.identity.token,
       });
+      if (identityStatus === false) {
+        throw new Error('This room identity is already registered to another session.');
+      }
+
+      const { value: joinState, room } = await aiSessions.withRoomLock(input.code, async () => {
+        const result = await mutate(input.code, (room) => {
+          const existing = room.people[input.identity.id];
+          if (existing && !sameSecret(existing.token, input.identity.token))
+            throw new Error('This session could not be restored. Please open a new tab.');
+          if (room.banned.includes(input.identity.id))
+            throw new Error('You were removed from this room.');
+          // Everyone had left a room that was still playing: whoever returns first hosts it.
+          const empty = !Object.keys(room.people).length;
+          if (room.locked && !existing && !empty)
+            throw new Error('This room is locked. Ask the host to unlock it.');
+          if (Object.keys(room.people).length >= 8 && !existing)
+            throw new Error('This room is full (8 people).');
+          if (empty) room.hostId = input.identity.id;
+          const oldId = existing?.socketId;
+          const previousPerson = existing ? { ...existing } : null;
+          room.people[input.identity.id] = {
+            ...input.identity,
+            socketId: socket.id,
+            online: true,
+            ...input.call,
+          };
+          if (!existing) system(room, `${input.identity.name} joined. Make yourself at home!`);
+          return { oldSocketId: oldId, existingParticipant: Boolean(existing), previousPerson };
+        });
+
+        try {
+          await aiSessions.registerParticipant({
+            roomCode: input.code,
+            participantId: input.identity.id,
+            participantToken: input.identity.token,
+            existingParticipant: result.value.existingParticipant,
+            lockHeld: true,
+          });
+        } catch (error) {
+          try {
+            await mutate(input.code, (currentRoom) => {
+              const current = currentRoom.people[input.identity.id];
+              if (current?.socketId === socket.id) {
+                if (result.value.previousPerson) currentRoom.people[input.identity.id] = result.value.previousPerson;
+                else delete currentRoom.people[input.identity.id];
+                if (!result.value.previousPerson && currentRoom.hostId === input.identity.id) {
+                  currentRoom.hostId = Object.keys(currentRoom.people)[0] || null;
+                }
+              }
+              return null;
+            });
+          } catch (rollbackError) {
+            console.error('Could not roll back a failed AI identity registration:', rollbackError);
+          }
+          throw error;
+        }
+        return result;
+      });
+      const oldSocketId = joinState.oldSocketId;
       if (oldSocketId && oldSocketId !== socket.id) {
         io.to(oldSocketId).emit('room:ended', {
           message: 'Your session was opened in another tab.',

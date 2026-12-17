@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
 import { deleteUploads, droppedUploads } from './uploads.js';
+import { cleanupAiRoom } from './ai/cleanup.js';
 
 const identity = z.object({
   id: z.string().uuid(),
@@ -108,7 +109,7 @@ export function attachRooms(
   const discard = (room) => {
     rooms.delete(room.code);
     void deleteUploads(droppedUploads(room.playlist, []));
-    void aiSessions?.deleteRoomSessions(room.code).catch(() => {});
+    void cleanupAiRoom(room.code, aiSessions).catch((error) => console.error('Could not clean up room AI data:', error));
   };
   const endRoom = (room, message) => {
     io.to(room.code).emit('room:ended', { message });
@@ -123,7 +124,7 @@ export function attachRooms(
     }
     rooms.delete(room.code);
     void deleteUploads(droppedUploads(room.playlist, []));
-    void aiSessions?.deleteRoomSessions(room.code).catch(() => {});
+    void cleanupAiRoom(room.code, aiSessions).catch((error) => console.error('Could not clean up room AI data:', error));
   };
   const system = (room, text) => {
     room.messages.push({ id: randomUUID(), name: 'inflix', text, at: Date.now(), system: true });
@@ -135,7 +136,6 @@ export function attachRooms(
     clearTimeout(person.timer);
     timers.delete(person.timer);
     room.people.delete(id);
-    void aiSessions?.deletePrivateSession(room.code, id).catch(() => {});
     room.queueAccess = room.queueAccess.filter((p) => p !== id);
     system(room, `${person.name} left the room.`);
     if (!room.people.size) {
@@ -202,27 +202,38 @@ export function attachRooms(
       if (room.locked && !existing && !empty)
         throw new Error('This room is locked. Ask the host to unlock it.');
       if (room.people.size >= 8 && !existing) throw new Error('This room is full (8 people).');
-      if (empty) room.hostId = user.id;
-      if (existing) {
-        clearTimeout(existing.timer);
-        timers.delete(existing.timer);
-        if (existing.socketId && existing.socketId !== socket.id) {
-          const old = io.sockets.sockets.get(existing.socketId);
-          if (old) {
-            old.leave(room.code);
-            old.data = {};
-            old.emit('room:ended', { message: 'Your session was opened in another tab.' });
+      const commitJoin = async () => {
+        await aiSessions?.registerParticipant({
+          roomCode: room.code,
+          participantId: user.id,
+          participantToken: user.token,
+          existingParticipant: Boolean(existing),
+          lockHeld: true,
+        });
+        if (empty) room.hostId = user.id;
+        if (existing) {
+          clearTimeout(existing.timer);
+          timers.delete(existing.timer);
+          if (existing.socketId && existing.socketId !== socket.id) {
+            const old = io.sockets.sockets.get(existing.socketId);
+            if (old) {
+              old.leave(room.code);
+              old.data = {};
+              old.emit('room:ended', { message: 'Your session was opened in another tab.' });
+            }
           }
         }
-      }
-      room.people.set(user.id, {
-        id: user.id,
-        token: user.token,
-        name: user.name,
-        socketId: socket.id,
-        online: true,
-        ...call,
-      });
+        room.people.set(user.id, {
+          id: user.id,
+          token: user.token,
+          name: user.name,
+          socketId: socket.id,
+          online: true,
+          ...call,
+        });
+      };
+      if (aiSessions?.withRoomLock) await aiSessions.withRoomLock(room.code, commitJoin);
+      else await commitJoin();
       socket.data = { code: room.code, personId: user.id };
       await socket.join(room.code);
       if (!existing) system(room, `${user.name} joined. Make yourself at home!`);

@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type TransitionEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { createPortal } from 'react-dom';
 import { Plus, Send, Sparkles, X } from 'lucide-react';
 import './InflixAI.css';
@@ -15,101 +17,155 @@ type InflixAIProps = {
 };
 
 type Message = {
+  id?: string;
   role: 'user' | 'assistant';
+  mode?: 'private' | 'shared';
   text: string;
+  attachmentId?: string;
   imageUrl?: string;
   analysis?: VisualAnalysis;
+  sources?: VisualSource[];
   authorName?: string;
   authorParticipantId?: string;
   createdAt?: number;
 };
 type VisualSource = { title: string; url: string; domain: string };
+
+function normalizeResearchSources(value: unknown): VisualSource[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, 6).flatMap((item): VisualSource[] => {
+    if (!item || typeof item !== 'object') return [];
+
+    const source = item as Record<string, unknown>;
+    if (typeof source.title !== 'string' || typeof source.url !== 'string') return [];
+
+    try {
+      const url = new URL(source.url);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return [];
+
+      const title = source.title.trim().slice(0, 240);
+      if (!title) return [];
+
+      return [{
+        title,
+        url: url.href,
+        domain: typeof source.domain === 'string' && source.domain.trim()
+          ? source.domain.trim().slice(0, 120)
+          : url.hostname.replace(/^www\./, ''),
+      }];
+    } catch {
+      return [];
+    }
+  });
+}
+type VisualMetadata = { label: string; value: string };
+type SuggestedQuestion = {
+  label: string;
+  question: string;
+  type: 'normal' | 'spoiler';
+};
 type VisualAnalysis = {
   title: string;
   category: string;
   source: string;
+  description: string;
+  objects: string[];
+  visibleText: string[];
   identities: string[];
   facts: string[];
+  limitations: string[];
   confidence: 'high' | 'medium' | 'low' | 'uncertain';
   answer: string;
   sources: VisualSource[];
+  metadata?: VisualMetadata[];
+  suggestedQuestions?: SuggestedQuestion[];
 };
 
 
-function formatInline(text: string): ReactNode[] {
-  const pattern = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-
-  return text.split(pattern).filter(Boolean).map((part, index) => {
-    const markdownLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-
-    if (markdownLink) {
-      try {
-        const url = new URL(markdownLink[2]);
-        if (!['http:', 'https:'].includes(url.protocol)) return part;
-
-        return (
-          <a key={index} href={url.href} target="_blank" rel="noopener noreferrer">
-            {markdownLink[1]}
-          </a>
-        );
-      } catch {
-        return part;
-      }
-    }
-
-    if (/^https?:\/\//i.test(part)) {
-      const match = part.match(/^(https?:\/\/[^\s<>()]*[^\s<>().,!?;:])([.,!?;:]*)$/i);
-      const candidate = match?.[1] || part;
-      const trailing = match?.[2] || '';
-
-      try {
-        const url = new URL(candidate);
-        if (!['http:', 'https:'].includes(url.protocol)) return part;
-
-        return (
-          <Fragment key={index}>
-            <a href={url.href} target="_blank" rel="noopener noreferrer">
-              {candidate}
-            </a>
-            {trailing}
-          </Fragment>
-        );
-      } catch {
-        return part;
-      }
-    }
-
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
-    }
-
-    if (part.startsWith('*') && part.endsWith('*')) {
-      return <em key={index}>{part.slice(1, -1)}</em>;
-    }
-
-    return part;
+function FormattedMessage({
+  text,
+  sources = [],
+  allowLinks = true,
+}: {
+  text: string;
+  sources?: VisualSource[];
+  allowLinks?: boolean;
+}) {
+  // Convert verified source labels into internal citation references.
+  // The actual destination always comes from the validated sources array.
+  const markdown = text.replace(/\[Source\s+(\d+)\]/gi, (match, number) => {
+    const index = Number(number);
+    return index >= 1 && index <= sources.length
+      ? `[Source ${index}](inflix-source:${index})`
+      : match;
   });
-}
 
-function FormattedMessage({ text }: { text: string }) {
   return (
     <div className="inflix-ai-formatted-message">
-      {text.split(/\r?\n/).map((line, index) => {
-        const bullet = line.match(/^\s*[*•-]\s+(.*)$/);
-        if (bullet) {
-          return (
-            <div className="inflix-ai-formatted-bullet" key={index}>
-              {formatInline(bullet[1])}
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={(url) => {
+          if (/^inflix-source:\d+$/i.test(url)) return url;
+          try {
+            const parsed = new URL(url);
+            return ['http:', 'https:', 'mailto:'].includes(parsed.protocol)
+              ? url
+              : '';
+          } catch {
+            return '';
+          }
+        }}
+        components={{
+          a: ({ href, children, ...props }) => {
+            const citation = href?.match(/^inflix-source:(\d+)$/i);
+
+            if (citation) {
+              const source = sources[Number(citation[1]) - 1];
+              if (!source) return <>{children}</>;
+
+              return (
+                <a
+                  className="inflix-ai-citation-pill"
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`${source.title} — ${source.domain}`}
+                >
+                  {children}
+                  <span aria-hidden="true">↗</span>
+                </a>
+              );
+            }
+
+            if (!allowLinks || !href) return <>{children}</>;
+
+            return (
+              <a
+                {...props}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {children}
+              </a>
+            );
+          },
+          h1: ({ children }) => <h3>{children}</h3>,
+          h2: ({ children }) => <h3>{children}</h3>,
+          h3: ({ children }) => <h4>{children}</h4>,
+          table: ({ children }) => (
+            <div className="inflix-ai-markdown-table-wrap">
+              <table>{children}</table>
             </div>
-          );
-        }
-
-        if (!line.trim()) {
-          return <div className="inflix-ai-formatted-spacer" key={index} />;
-        }
-
-        return <p key={index}>{formatInline(line)}</p>;
-      })}
+          ),
+          pre: ({ children }) => (
+            <pre className="inflix-ai-markdown-code-block">{children}</pre>
+          ),
+        }}
+      >
+        {markdown}
+      </ReactMarkdown>
     </div>
   );
 }
@@ -118,9 +174,31 @@ function isVisualAnalysis(value: unknown): value is VisualAnalysis {
   const item = value as Record<string, unknown>;
   return typeof item.title === 'string' &&
     typeof item.answer === 'string' &&
+    typeof item.description === 'string' &&
+    Array.isArray(item.objects) &&
+    Array.isArray(item.visibleText) &&
     Array.isArray(item.identities) &&
     Array.isArray(item.facts) &&
-    Array.isArray(item.sources);
+    Array.isArray(item.limitations) &&
+    Array.isArray(item.sources) &&
+    (item.metadata === undefined || (
+      Array.isArray(item.metadata) &&
+      item.metadata.every((entry) =>
+        entry && typeof entry === 'object' &&
+        typeof (entry as Record<string, unknown>).label === 'string' &&
+        typeof (entry as Record<string, unknown>).value === 'string'
+      )
+    )) &&
+    (item.suggestedQuestions === undefined || (
+      Array.isArray(item.suggestedQuestions) &&
+      item.suggestedQuestions.every((entry) => {
+        if (!entry || typeof entry !== 'object') return false;
+        const question = entry as Record<string, unknown>;
+        return typeof question.label === 'string' &&
+          typeof question.question === 'string' &&
+          (question.type === 'normal' || question.type === 'spoiler');
+      })
+    ));
 }
 
 export default function InflixAI({
@@ -146,7 +224,10 @@ export default function InflixAI({
   const modeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const privateMessages = useRef<Message[]>([]);
   const sharedVersion = useRef(-1);
+  const privateVersion = useRef(-1);
+  const sessionRoomCode = useRef(roomCode);
   const pendingSharedMessages = useRef<Message[]>([]);
+  const pendingPrivateMessages = useRef<Message[]>([]);
   const shouldAutoScroll = useRef(true);
   const [mobileBounds, setMobileBounds] = useState({ top: 0, right: 12, bottom: 76, left: 12 });
 
@@ -157,9 +238,61 @@ export default function InflixAI({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const objectUrl = useRef<string | null>(null);
   const sentImageUrls = useRef<string[]>([]);
+  const attachmentUrls = useRef<Map<string, string>>(new Map());
+  const attachmentRequests = useRef<Map<string, Promise<string | null>>>(new Map());
   const lastContextFile = useRef<File | null>(initialImage);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeFallbackMs = 500;
+
+  const loadAttachmentUrl = (attachmentId: string, mode: 'private' | 'shared') => {
+    const cacheKey = `${mode}:${attachmentId}`;
+    const cached = attachmentUrls.current.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+    const pending = attachmentRequests.current.get(cacheKey);
+    if (pending) return pending;
+
+    const request = fetch(`/api/ai/attachment?mode=${mode}&id=${encodeURIComponent(attachmentId)}`, {
+      credentials: 'same-origin',
+      headers: {
+        'X-INFLIX-Room-Code': roomCode,
+        'X-INFLIX-Participant-Id': identity.id,
+        'X-INFLIX-Participant-Token': identity.token,
+      },
+    }).then(async (response) => {
+      if (!response.ok) return null;
+      const url = URL.createObjectURL(await response.blob());
+      attachmentUrls.current.set(cacheKey, url);
+      return url;
+    }).catch(() => null).finally(() => {
+      attachmentRequests.current.delete(cacheKey);
+    });
+    attachmentRequests.current.set(cacheKey, request);
+    return request;
+  };
+
+  const hydrateMessageImages = async (items: Message[], mode: 'private' | 'shared') => {
+    const resolved = await Promise.all(items
+      .filter((message) => message.attachmentId)
+      .map(async (message) => ({
+        id: message.id,
+        attachmentId: message.attachmentId,
+        url: await loadAttachmentUrl(message.attachmentId!, mode),
+      })));
+    const urls = new Map(resolved.filter((item) => item.url).map((item) => [item.attachmentId, item.url!]));
+    if (!urls.size) return;
+    setMessages((current) => current.map((message) =>
+      message.mode === mode && message.attachmentId && urls.has(message.attachmentId)
+        ? { ...message, imageUrl: urls.get(message.attachmentId) }
+        : message,
+    ));
+    if (mode === 'private') {
+      privateMessages.current = privateMessages.current.map((message) =>
+        message.attachmentId && urls.has(message.attachmentId)
+          ? { ...message, imageUrl: urls.get(message.attachmentId) }
+          : message,
+      );
+    }
+  };
 
   useEffect(() => {
     if (phase !== 'open' || !shouldAutoScroll.current) return;
@@ -173,20 +306,42 @@ export default function InflixAI({
   }, [messages, loading, phase]);
 
   useEffect(() => {
+    if (sessionRoomCode.current !== roomCode) {
+      sessionRoomCode.current = roomCode;
+      sharedVersion.current = -1;
+      privateVersion.current = -1;
+      pendingSharedMessages.current = [];
+      pendingPrivateMessages.current = [];
+      privateMessages.current = [];
+    }
     if (!open) return;
     let cancelled = false;
     const mode = sharedMode ? 'shared' : 'private';
     const applySession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => {
       if (session.roomCode && session.roomCode !== roomCode) return;
       if (sharedMode && typeof session.version === 'number' && session.version < sharedVersion.current) return;
+      if (!sharedMode && typeof session.version === 'number' && session.version < privateVersion.current) return;
       if (sharedMode && typeof session.version === 'number') sharedVersion.current = session.version;
+      if (!sharedMode && typeof session.version === 'number') privateVersion.current = session.version;
       if (!Array.isArray(session.messages)) return;
       const next: Message[] = session.messages.flatMap((item) => {
         if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
+        const rawAttachment = Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string'
+          ? item.attachmentIds[0]
+          : undefined;
+        const attachmentId = rawAttachment;
+        const cachedUrl = attachmentId ? attachmentUrls.current.get(`${mode}:${attachmentId}`) : undefined;
+        const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
+        const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
         return [{
+          id: typeof item.id === 'string' ? item.id : undefined,
           role: item.role,
+          mode,
           text: item.content,
-          ...(Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string' ? { imageUrl: item.attachmentIds[0] } : {}),
+          ...(attachmentId ? { attachmentId } : {}),
+          ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
+          ...(analysis ? { analysis } : {}),
+          ...(sources.length ? { sources } : {}),
           ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
           ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
           ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
@@ -194,8 +349,15 @@ export default function InflixAI({
       });
 
       if (!sharedMode) {
-        privateMessages.current = next;
-        setMessages(next);
+        const pending = pendingPrivateMessages.current.filter((message) =>
+          !next.some((saved) => saved.role === 'user' && saved.text === message.text && saved.authorParticipantId === message.authorParticipantId),
+        );
+        pendingPrivateMessages.current = pending;
+        const merged = [...next, ...pending];
+        privateMessages.current = merged;
+        const signature = (items: Message[]) => JSON.stringify(items.map(({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources }) => ({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources })));
+        setMessages((current) => signature(current) === signature(merged) ? current : merged);
+        void hydrateMessageImages(merged, 'private');
         return;
       }
 
@@ -204,8 +366,9 @@ export default function InflixAI({
       );
       pendingSharedMessages.current = pending;
       const merged = [...next, ...pending];
-      const signature = (items: Message[]) => JSON.stringify(items.map(({ role, text, imageUrl, authorParticipantId, createdAt }) => ({ role, text, imageUrl, authorParticipantId, createdAt })));
+      const signature = (items: Message[]) => JSON.stringify(items.map(({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources }) => ({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources })));
       setMessages((current) => signature(current) === signature(merged) ? current : merged);
+      void hydrateMessageImages(merged, 'shared');
     };
 
     const receiveSession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => applySession(session);
@@ -236,11 +399,12 @@ export default function InflixAI({
 
     void refreshSession(true);
 
-    // Shared AI still polls because the Vercel API and Socket.IO room server
-    // run separately. Private AI only needs its authoritative initial restore.
-    const poll = sharedMode
-      ? window.setInterval(() => { void refreshSession(false); }, 2000)
-      : null;
+    // Poll both modes so a reconnect or a lost response can recover the
+    // authoritative transcript. Room AI also receives live socket updates.
+    const poll = window.setInterval(
+      () => { void refreshSession(false); },
+      sharedMode ? 2000 : 5000,
+    );
 
     return () => {
       cancelled = true;
@@ -392,6 +556,9 @@ useEffect(() => {
   useEffect(() => () => {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     sentImageUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    attachmentUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    attachmentUrls.current.clear();
+    attachmentRequests.current.clear();
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (modeToastTimer.current) clearTimeout(modeToastTimer.current);
   }, []);
@@ -431,17 +598,19 @@ if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
   };
 
 
-const submit = async () => {
-  if (loading) return;
+const submit = async (questionOverride?: string) => {
+  if (loading || sharedLoading) return;
 
   // Keep existing image follow-up support.
   // Remove the image using the sidebar X button to switch to normal chat.
   // Only analyze an image when the user attaches it to this message. Previous image context
   // remains in the conversation transcript; never resend the old file for ordinary chat.
   const requestImage = image;
-  const question = prompt.trim() || (
-    image ? 'What can you tell me about this image?' : ''
-  );
+  const question = typeof questionOverride === 'string'
+    ? questionOverride.trim()
+    : prompt.trim() || (
+      image ? 'What can you tell me about this image?' : ''
+    );
 
   if (!question) return;
 
@@ -449,8 +618,6 @@ const submit = async () => {
     window.alert('Please choose an image smaller than 8 MB.');
     return;
   }
-
-  const isNewImage = Boolean(image);
 
   const sentImageUrl = image
     ? (objectUrl.current || URL.createObjectURL(image))
@@ -463,11 +630,15 @@ const submit = async () => {
   shouldAutoScroll.current = true;
   const optimisticMessage: Message = {
     role: 'user',
+    mode: sharedMode ? 'shared' : 'private',
     text: question,
     ...(sentImageUrl ? { imageUrl: sentImageUrl } : {}),
-    ...(sharedMode ? { authorName: identity.name, authorParticipantId: identity.id, createdAt: Date.now() } : {}),
+    authorName: identity.name,
+    authorParticipantId: identity.id,
+    createdAt: Date.now(),
   };
   if (sharedMode) pendingSharedMessages.current = [...pendingSharedMessages.current, optimisticMessage];
+  else pendingPrivateMessages.current = [...pendingPrivateMessages.current, optimisticMessage];
   setMessages((current) => [...current, optimisticMessage]);
 
   setPrompt('');
@@ -493,14 +664,6 @@ const submit = async () => {
     formData.append('question', question);
     formData.append('mode', sharedMode ? 'shared' : 'private');
 
-    const history = messages.map((message) => ({
-      role: message.role,
-      content: message.text,
-    }));
-
-    if (!sharedMode) formData.append('history', JSON.stringify(history));
-    formData.append('newImage', String(isNewImage));
-
     const response = await fetch('/api/ai/respond', {
       method: 'POST',
       credentials: 'same-origin',
@@ -516,7 +679,7 @@ const submit = async () => {
       answer?: string;
       analysis?: unknown;
       error?: string;
-      session?: { roomCode?: string; messages?: Array<Record<string, unknown>> };
+      session?: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> };
     } = await response.json().catch(() => ({}));
 
     if (!response.ok) {
@@ -526,12 +689,29 @@ const submit = async () => {
     }
 
     if (data.session?.messages) {
+      const responseMode = sharedMode ? 'shared' : 'private';
+      if (typeof data.session.version === 'number') {
+        if (sharedMode) sharedVersion.current = Math.max(sharedVersion.current, data.session.version);
+        else privateVersion.current = Math.max(privateVersion.current, data.session.version);
+      }
       const savedMessages = data.session.messages.flatMap((item): Message[] => {
         if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
+        const rawAttachment = Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string'
+          ? item.attachmentIds[0]
+          : undefined;
+        const attachmentId = rawAttachment;
+        const cachedUrl = attachmentId ? attachmentUrls.current.get(`${responseMode}:${attachmentId}`) : undefined;
+        const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
+        const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
         return [{
+          id: typeof item.id === 'string' ? item.id : undefined,
           role: item.role,
+          mode: responseMode,
           text: item.content,
-          ...(Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string' ? { imageUrl: item.attachmentIds[0] } : {}),
+          ...(attachmentId ? { attachmentId } : {}),
+          ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
+          ...(analysis ? { analysis } : {}),
+          ...(sources.length ? { sources } : {}),
           ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
           ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
           ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
@@ -539,9 +719,13 @@ const submit = async () => {
       });
 
       if (sharedMode) pendingSharedMessages.current = [];
-      else privateMessages.current = savedMessages;
+      else {
+        pendingPrivateMessages.current = [];
+        privateMessages.current = savedMessages;
+      }
 
       setMessages(savedMessages);
+      void hydrateMessageImages(savedMessages, responseMode);
       return;
     }
 
@@ -562,14 +746,17 @@ const submit = async () => {
       pendingSharedMessages.current = pendingSharedMessages.current.filter((message) => message !== optimisticMessage);
       setMessages((current) => [...current, {
         role: 'assistant',
+        mode: 'shared',
         text: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
       }]);
       return;
     }
+    pendingPrivateMessages.current = pendingPrivateMessages.current.filter((message) => message !== optimisticMessage);
     setMessages((current) => [
       ...current,
       {
         role: 'assistant',
+        mode: 'private',
         text: error instanceof Error
           ? error.message
           : 'Something went wrong. Please try again.',
@@ -582,6 +769,7 @@ const submit = async () => {
 
 
 const switchAiMode = () => {
+  if (loading) return;
   const nextShared = !sharedMode;
 
   if (sharedMode) {
@@ -623,6 +811,27 @@ const switchAiMode = () => {
     setPhase('closed');
   };
 
+  const renderResearchSources = (sources: VisualSource[]) => (
+    <section className="inflix-ai-research-sources" aria-label="Research sources">
+      <div className="inflix-ai-research-sources-heading">RESEARCH SOURCES</div>
+      <div className="inflix-ai-research-source-list">
+        {sources.map((source, index) => (
+          <a
+            className="inflix-ai-research-source"
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            key={`${source.url}-${index}`}
+          >
+            <span className="inflix-ai-research-source-domain">{source.domain}</span>
+            <span className="inflix-ai-research-source-title">{source.title}</span>
+            <span className="inflix-ai-research-source-arrow" aria-hidden="true">↗</span>
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+
   const renderReport = (analysis: VisualAnalysis) => {
     const validSources = analysis.sources.filter((item) =>
       typeof item.url === 'string' && /^https?:\/\//i.test(item.url),
@@ -632,16 +841,44 @@ const switchAiMode = () => {
     return (
       <section className="inflix-ai-report" aria-label="Visual intelligence report">
         <div className="inflix-ai-report-primary">
-          <span className="inflix-ai-report-eyebrow">IDENTIFICATION</span>
+          <span className="inflix-ai-report-eyebrow">VISUAL ANALYSIS</span>
           <div className="inflix-ai-report-title">{analysis.title || 'Visual analysis'}</div>
           <div className="inflix-ai-report-meta">
             {[analysis.category, analysis.source].filter(Boolean).join(' · ') || 'Image analysis'}
           </div>
         </div>
 
+        {analysis.metadata && analysis.metadata.length > 0 && (
+          <div className="inflix-ai-report-section">
+            <strong>KEY DETAILS</strong>
+            <div className="inflix-ai-report-metadata">
+              {analysis.metadata.map((item, index) => (
+                <div className="inflix-ai-report-metadata-item" key={`metadata-${index}`}>
+                  <span>{item.label}</span>
+                  <strong>{item.value}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {analysis.visibleText.length > 0 && (
+          <div className="inflix-ai-report-section">
+            <strong>TEXT IN IMAGE</strong>
+            <div className="inflix-ai-report-facts">
+              {analysis.visibleText.map((item, index) => (
+                <div className="inflix-ai-report-fact" key={`visible-text-${index}`}>
+                  <span className="inflix-ai-report-fact-dot" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {analysis.identities.length > 0 && (
           <div className="inflix-ai-report-section">
-            <strong>IDENTIFIED</strong>
+            <strong>RECOGNIZED SUBJECTS</strong>
             <div className="inflix-ai-report-pills">
               {analysis.identities.map((item, index) => (
                 <span className="inflix-ai-report-pill" key={`identity-${index}`}>{item}</span>
@@ -664,24 +901,61 @@ const switchAiMode = () => {
           </div>
         )}
 
-        <div className={`inflix-ai-report-confidence confidence-${analysis.confidence || 'uncertain'}`}>
-          <span>Confidence</span>
-          <strong>{analysis.confidence || 'uncertain'}</strong>
-        </div>
+        {analysis.limitations.length > 0 && (
+          <div className="inflix-ai-report-section">
+            <strong>UNCERTAINTIES</strong>
+            <div className="inflix-ai-report-facts">
+              {analysis.limitations.map((item, index) => (
+                <div className="inflix-ai-report-fact" key={`limitation-${index}`}>
+                  <span className="inflix-ai-report-fact-dot" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
 
         <div className="inflix-ai-report-section inflix-ai-report-references">
           <strong>REFERENCES</strong>
           {validSources.length > 0 ? validSources.map((item, index) => (
             <a className="inflix-ai-report-source" href={item.url} target="_blank" rel="noopener noreferrer" key={`${item.url}-${index}`}>
-              {item.title || item.domain || item.url}
+              <span className="inflix-ai-report-source-copy">
+                <span className="inflix-ai-report-source-domain">{item.domain || "External source"}</span>
+                <span className="inflix-ai-report-source-title">{item.title || item.domain || item.url}</span>
+              </span>
+              <span className="inflix-ai-report-source-arrow" aria-hidden="true">⤴</span>
             </a>
-          )) : <span className="inflix-ai-report-no-sources">No verified references available yet.</span>}
+          )) : <span className="inflix-ai-report-no-sources">No external references available.</span>}
           {searchQuery && (
             <a className="inflix-ai-report-source" href={`https://www.google.com/search?q=${searchQuery}`} target="_blank" rel="noopener noreferrer">
-              Search the web for this subject ↗
+              Search the web for this subject ⤴
             </a>
           )}
         </div>
+
+        {analysis.suggestedQuestions && analysis.suggestedQuestions.length > 0 && (
+          <div className="inflix-ai-report-section">
+            <div className="inflix-ai-report-explore-heading">
+              <strong>EXPLORE FURTHER</strong>
+            </div>
+            <div className="inflix-ai-report-question-list">
+              {analysis.suggestedQuestions.slice(0, 3).map((item, index) => (
+                <button
+                  className={`inflix-ai-report-question${item.type === 'spoiler' ? ' is-spoiler' : ''}`}
+                  type="button"
+                  key={`suggestion-${index}`}
+                  disabled={loading || sharedLoading}
+                  onClick={() => { void submit(item.question); }}
+                >
+                  <span className="inflix-ai-report-question-label">{item.label}</span>
+                  <span className="inflix-ai-report-question-arrow" aria-hidden="true">⤵</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
       </section>
     );
   };
@@ -783,7 +1057,7 @@ const switchAiMode = () => {
                 </div>
               ) : messages.map((message, index) => (
                 message.role === 'user' ? (
-                  <div className="inflix-ai-user-message-row" key={index}>
+                  <div className="inflix-ai-user-message-row" key={message.id || `${message.mode || 'chat'}-${index}`}>
                     {sharedMode && message.authorName && message.authorParticipantId !== identity.id && (
                       <span className="inflix-ai-shared-author">{message.authorName}</span>
                     )}
@@ -795,9 +1069,10 @@ const switchAiMode = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="inflix-ai-assistant-message" key={index}>
-                    <FormattedMessage text={message.text} />
+                  <div className="inflix-ai-assistant-message" key={message.id || `${message.mode || 'chat'}-${index}`}>
+                    <FormattedMessage text={message.text} sources={message.sources} allowLinks />
                     {message.analysis && renderReport(message.analysis)}
+                    {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
                   </div>
                 )
               ))}

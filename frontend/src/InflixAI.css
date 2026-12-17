@@ -1947,3 +1947,1017 @@
   top: -2px;
   right: -2px;
 }
+/* INFLIX AI: verified visual metadata */
+.inflix-ai-report-metadata {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.inflix-ai-report-metadata-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  background: rgb(255 255 255 / 3%);
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 9px;
+}
+.inflix-ai-report-metadata-item > span {
+  color: #858b96;
+  font-size: 9px;
+}
+.inflix-ai-report-metadata-item > strong {
+  color: #e8eaf0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* INFLIX AI — understated conversational follow-up suggestions */
+.inflix-ai .inflix-ai-report-question-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 18px;
+}
+
+.inflix-ai .inflix-ai-report-question {
+  display: inline;
+  max-width: 100%;
+  padding: 2px 0;
+  color: #c9cbd2;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.inflix-ai .inflix-ai-report-question:hover:not(:disabled) {
+  color: #ff9aa7;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 154 167 / 45%);
+  text-underline-offset: 3px;
+}
+
+.inflix-ai .inflix-ai-report-question:focus-visible {
+  outline: 2px solid var(--ai-red, #e5485d);
+  outline-offset: 3px;
+}
+
+.inflix-ai .inflix-ai-report-question:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-report-question-list {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 7px;
+  }
+}
+
+/* INFLIX AI — compact live research sources */
+.inflix-ai .inflix-ai-research-sources {
+  width: 100%;
+  max-width: 540px;
+  margin-top: 13px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+.inflix-ai .inflix-ai-research-sources-heading {
+  margin-bottom: 8px;
+  color: #9298a3;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .11em;
+}
+
+.inflix-ai .inflix-ai-research-source-list {
+  display: grid;
+  gap: 6px;
+}
+
+.inflix-ai .inflix-ai-research-source {
+  display: grid;
+  grid-template-columns: minmax(75px, auto) minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  color: inherit;
+  text-decoration: none;
+  background: rgb(255 255 255 / 2.5%);
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 8px;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.inflix-ai .inflix-ai-research-source:hover {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(232 72 93 / 35%);
+}
+
+.inflix-ai .inflix-ai-research-source-domain {
+  overflow: hidden;
+  color: #d09a9f;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inflix-ai .inflix-ai-research-source-title {
+  overflow: hidden;
+  color: #d7d9df;
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+
+.inflix-ai .inflix-ai-research-source-arrow {
+  color: #9298a3;
+  font-size: 12px;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-research-sources {
+    max-width: 100%;
+  }
+}
+
+/* INFLIX AI — refined conversation typography and Markdown */
+
+.inflix-ai {
+  --ai-reading-font: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+.inflix-ai .inflix-ai-messages > .inflix-ai-assistant-message {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 800px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 0 18px;
+  color: #e8e9ed;
+  font-family: var(--ai-reading-font);
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.72;
+  letter-spacing: -0.012em;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.inflix-ai .inflix-ai-formatted-message {
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font-family: var(--ai-reading-font);
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: break-word;
+}
+
+.inflix-ai .inflix-ai-formatted-message > :first-child {
+  margin-top: 0;
+}
+
+.inflix-ai .inflix-ai-formatted-message > :last-child {
+  margin-bottom: 0;
+}
+
+.inflix-ai .inflix-ai-formatted-message p {
+  margin: 0 0 0.9em;
+  color: #e2e3e7;
+  font-size: 1em;
+  line-height: 1.72;
+}
+
+.inflix-ai .inflix-ai-formatted-message h3,
+.inflix-ai .inflix-ai-formatted-message h4 {
+  margin: 1.35em 0 0.55em;
+  color: #f7f7f8;
+  font-family: var(--ai-reading-font);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+}
+
+.inflix-ai .inflix-ai-formatted-message h3 {
+  font-size: 1.19em;
+}
+
+.inflix-ai .inflix-ai-formatted-message h4 {
+  font-size: 1.07em;
+}
+
+.inflix-ai .inflix-ai-formatted-message strong {
+  color: #fafafa;
+  font-weight: 650;
+}
+
+.inflix-ai .inflix-ai-formatted-message em {
+  color: #d8d9de;
+}
+
+.inflix-ai .inflix-ai-formatted-message ul,
+.inflix-ai .inflix-ai-formatted-message ol {
+  margin: 0.45em 0 1em;
+  padding-left: 1.55em;
+}
+
+.inflix-ai .inflix-ai-formatted-message li {
+  margin: 0.32em 0;
+  padding-left: 0.18em;
+  color: #e2e3e7;
+  line-height: 1.68;
+}
+
+.inflix-ai .inflix-ai-formatted-message li::marker {
+  color: #e45a6d;
+}
+
+.inflix-ai .inflix-ai-formatted-message blockquote {
+  margin: 1em 0;
+  padding: 0.7em 1em;
+  color: #c7c9d0;
+  background: rgb(255 255 255 / 3%);
+  border-left: 2px solid rgb(229 72 93 / 75%);
+  border-radius: 0 8px 8px 0;
+}
+
+.inflix-ai .inflix-ai-formatted-message blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.inflix-ai .inflix-ai-formatted-message a:not(.inflix-ai-citation-pill) {
+  color: #f08b9a;
+  text-decoration: underline;
+  text-decoration-color: rgb(240 139 154 / 38%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-formatted-message a:not(.inflix-ai-citation-pill):hover {
+  color: #ffb1bc;
+  text-decoration-color: currentColor;
+}
+
+.inflix-ai .inflix-ai-citation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 2px;
+  padding: 1px 7px;
+  color: #f1a0aa;
+  background: rgb(229 72 93 / 8%);
+  border: 1px solid rgb(229 72 93 / 19%);
+  border-radius: 5px;
+  font-size: 0.78em;
+  font-weight: 550;
+  line-height: 1.65;
+  text-decoration: none;
+  vertical-align: 0.08em;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-citation-pill:hover {
+  color: #fff;
+  background: rgb(229 72 93 / 16%);
+  border-color: rgb(229 72 93 / 42%);
+}
+
+.inflix-ai .inflix-ai-formatted-message a:focus-visible,
+.inflix-ai .inflix-ai-research-source:focus-visible {
+  outline: 2px solid #e96b7d;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.inflix-ai .inflix-ai-formatted-message :not(pre) > code {
+  padding: 0.14em 0.38em;
+  color: #f0a0aa;
+  background: rgb(229 72 93 / 9%);
+  border: 1px solid rgb(229 72 93 / 14%);
+  border-radius: 5px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.86em;
+}
+
+.inflix-ai .inflix-ai-markdown-code-block {
+  max-width: 100%;
+  margin: 1em 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  color: #e8e9ed;
+  background: #101115;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 10px;
+  font-size: 0.88em;
+  line-height: 1.65;
+}
+
+.inflix-ai .inflix-ai-markdown-code-block code {
+  font-family: "SFMono-Regular", Consolas, monospace;
+}
+
+.inflix-ai .inflix-ai-markdown-table-wrap {
+  width: 100%;
+  margin: 1em 0;
+  overflow-x: auto;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 9px;
+}
+
+.inflix-ai .inflix-ai-formatted-message table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  text-align: left;
+}
+
+.inflix-ai .inflix-ai-formatted-message th,
+.inflix-ai .inflix-ai-formatted-message td {
+  min-width: 100px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+}
+
+.inflix-ai .inflix-ai-formatted-message th {
+  color: #f5f5f6;
+  background: rgb(255 255 255 / 4%);
+  font-weight: 600;
+}
+
+.inflix-ai .inflix-ai-formatted-message tr:last-child td {
+  border-bottom: 0;
+}
+
+.inflix-ai .inflix-ai-formatted-message hr {
+  margin: 1.3em 0;
+  border: 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+
+.inflix-ai .inflix-ai-research-sources {
+  width: 100%;
+  max-width: 680px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+.inflix-ai .inflix-ai-research-sources-heading {
+  margin-bottom: 9px;
+  color: #92949c;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+}
+
+.inflix-ai .inflix-ai-research-source-list {
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-research-source {
+  grid-template-columns: minmax(0, 1fr) 16px;
+  gap: 4px 10px;
+  min-height: 0;
+  padding: 10px 12px;
+  background: rgb(255 255 255 / 2%);
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 8px;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-research-source:hover {
+  background: rgb(255 255 255 / 4%);
+  border-color: rgb(255 255 255 / 15%);
+  transform: none;
+}
+
+.inflix-ai .inflix-ai-research-source-domain {
+  grid-column: 1;
+  color: #999ba4;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.inflix-ai .inflix-ai-research-source-title {
+  grid-column: 1;
+  color: #e3e4e8;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.inflix-ai .inflix-ai-research-source-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: #92949c;
+}
+
+.inflix-ai .inflix-ai-research-source:hover .inflix-ai-research-source-arrow {
+  color: #e5a0aa;
+  transform: none;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-messages > .inflix-ai-assistant-message {
+    max-width: 100%;
+    padding: 7px 0 16px;
+    font-size: 15px;
+    line-height: 1.7;
+  }
+
+  .inflix-ai .inflix-ai-formatted-message h3 {
+    font-size: 1.15em;
+  }
+
+  .inflix-ai .inflix-ai-research-sources {
+    max-width: 100%;
+  }
+}
+
+
+/* INFLIX AI — refined visual intelligence report */
+.inflix-ai .inflix-ai-report {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+  padding: 21px;
+  color: #e7e8eb;
+  background: #17191e;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 12%);
+}
+
+.inflix-ai .inflix-ai-report-primary {
+  gap: 7px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+}
+
+.inflix-ai .inflix-ai-report-eyebrow,
+.inflix-ai .inflix-ai-report-section > strong {
+  color: #9298a3;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .105em;
+}
+
+.inflix-ai .inflix-ai-report-title {
+  color: #f5f5f6;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.3;
+}
+
+.inflix-ai .inflix-ai-report-meta {
+  margin: 0;
+  color: #969ba5;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.inflix-ai .inflix-ai-report-section {
+  gap: 10px;
+}
+
+.inflix-ai .inflix-ai-report-section > p {
+  margin: 0;
+  color: #d5d7dc;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.inflix-ai .inflix-ai-report-metadata {
+  gap: 8px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item {
+  gap: 5px;
+  padding: 12px 13px;
+  background: rgb(255 255 255 / 2.5%);
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 10px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span {
+  color: #9298a3;
+  font-size: 10px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > strong {
+  color: #e9eaed;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+.inflix-ai .inflix-ai-report-facts {
+  overflow: hidden;
+  background: rgb(255 255 255 / 1.8%);
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 11px;
+}
+
+.inflix-ai .inflix-ai-report-fact {
+  gap: 10px;
+  padding: 10px 12px;
+  color: #d0d2d8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.inflix-ai .inflix-ai-report-fact + .inflix-ai-report-fact {
+  border-top: 1px solid rgb(255 255 255 / 5%);
+}
+
+.inflix-ai .inflix-ai-report-fact-dot {
+  width: 5px;
+  height: 5px;
+  margin-top: .55em;
+  background: #e45a6d;
+}
+
+.inflix-ai .inflix-ai-report-pills {
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-report-pill {
+  padding: 6px 10px;
+  color: #d9dbe0;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.inflix-ai .inflix-ai-report-confidence {
+  gap: 8px;
+  padding: 9px 11px;
+  color: #aeb3bd;
+  background: rgb(255 255 255 / 3%);
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.inflix-ai .inflix-ai-report-confidence strong {
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.inflix-ai .inflix-ai-report-references {
+  padding-top: 15px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+.inflix-ai .inflix-ai-report-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 13px;
+  color: inherit;
+  background: rgb(255 255 255 / 2.5%);
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 10px;
+  text-decoration: none;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-source:hover {
+  color: inherit;
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 15%);
+  text-decoration: none;
+}
+
+.inflix-ai .inflix-ai-report-source-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inflix-ai .inflix-ai-report-source-domain {
+  color: #a2a6af;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.inflix-ai .inflix-ai-report-source-title {
+  color: #e1e3e7;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inflix-ai .inflix-ai-report-source-arrow {
+  flex: 0 0 auto;
+  color: #a2a6af;
+  font-size: 15px;
+}
+
+.inflix-ai .inflix-ai-report-source:hover .inflix-ai-report-source-arrow {
+  color: #f08b9a;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-report {
+    gap: 16px;
+    padding: 16px;
+    border-radius: 13px;
+  }
+
+  .inflix-ai .inflix-ai-report-title {
+    font-size: 17px;
+  }
+
+  .inflix-ai .inflix-ai-report-section > p {
+    font-size: 13px;
+  }
+}
+
+
+/* INFLIX AI — concise references and conversational follow-ups */
+.inflix-ai .inflix-ai-report-references {
+  gap: 5px;
+}
+
+.inflix-ai .inflix-ai-report-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  color: #dfe1e6;
+  background: rgb(255 255 255 / 2%);
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 7px;
+  text-decoration: none;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-source:hover {
+  color: #f3d9dd;
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 13%);
+  text-decoration: none;
+}
+
+.inflix-ai .inflix-ai-report-source-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  min-width: 0;
+}
+
+.inflix-ai .inflix-ai-report-source-domain {
+  flex: 0 0 auto;
+  max-width: 115px;
+  overflow: hidden;
+  color: #999da6;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inflix-ai .inflix-ai-report-source-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #d7d9df;
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inflix-ai .inflix-ai-report-source-arrow {
+  color: #9298a3;
+  font-size: 11px;
+  text-align: right;
+}
+
+.inflix-ai .inflix-ai-report-question-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+}
+
+.inflix-ai .inflix-ai-report-question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 43px;
+  padding: 10px 13px;
+  color: #ececf0;
+  background: #202329;
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-question:hover:not(:disabled) {
+  background: #292d34;
+  border-color: rgb(229 72 93 / 35%);
+  transform: translateY(-1px);
+}
+
+.inflix-ai .inflix-ai-report-question-mark {
+  display: grid;
+  flex: 0 0 21px;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  color: #ff9aa7;
+  background: rgb(229 72 93 / 10%);
+  border: 1px solid rgb(229 72 93 / 22%);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-report-source-copy {
+    display: grid;
+    gap: 2px;
+  }
+
+  .inflix-ai .inflix-ai-report-source-domain {
+    max-width: 100%;
+  }
+
+  .inflix-ai .inflix-ai-report-question-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* INFLIX AI — remove only the outer report container and question pills */
+.inflix-ai .inflix-ai-report {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.inflix-ai .inflix-ai-report-question-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.inflix-ai .inflix-ai-report-question {
+  display: inline;
+  min-height: 0;
+  padding: 2px 0;
+  color: #c9cbd2;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.inflix-ai .inflix-ai-report-question:hover:not(:disabled) {
+  color: #ff9aa7;
+  background: transparent;
+  border: 0;
+  transform: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+
+/* INFLIX AI — refined compact report details and Explore Further */
+.inflix-ai .inflix-ai-report-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: rgb(255 255 255 / 2%);
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 999px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span {
+  font-size: 10px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > strong {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.inflix-ai .inflix-ai-report-explore-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 5px;
+}
+
+.inflix-ai .inflix-ai-report-explore-arrow {
+  color: #aeb1ba;
+  font-size: 21px;
+  line-height: 1;
+}
+
+.inflix-ai .inflix-ai-report-explore-heading strong {
+  color: #c4c6cd;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: .04em;
+}
+
+.inflix-ai .inflix-ai-report-question-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-report-question {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: #e2e3e8;
+  background: transparent;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-question:hover:not(:disabled) {
+  color: #fff;
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(229 72 93 / 45%);
+  transform: none;
+  text-decoration: none;
+}
+
+.inflix-ai .inflix-ai-report-question-mark {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  color: #ff9aa7;
+  border: 1px solid rgb(229 72 93 / 30%);
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.inflix-ai .inflix-ai-report-question-arrow {
+  color: #9298a3;
+  font-size: 13px;
+}
+
+
+/* INFLIX AI — refined visual report details */
+.inflix-ai .inflix-ai-report-primary {
+  width: fit-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: 12px;
+}
+
+.inflix-ai .inflix-ai-report-eyebrow {
+  font-size: 8px;
+  letter-spacing: .12em;
+}
+
+.inflix-ai .inflix-ai-report-title {
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+
+.inflix-ai .inflix-ai-report-meta {
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item {
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span::after {
+  content: ":";
+  margin-left: 1px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span {
+  color: #9298a3;
+  font-size: 12px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > strong {
+  color: #e6e7eb;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.inflix-ai .inflix-ai-report-pills {
+  gap: 5px;
+}
+
+.inflix-ai .inflix-ai-report-pill {
+  min-height: 0;
+  padding: 4px 9px;
+  color: #d7d9df;
+  background: rgb(255 255 255 / 3%);
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.inflix-ai .inflix-ai-report-source-arrow {
+  color: #aeb4c0;
+  font-size: 14px;
+  line-height: 1;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-source:hover .inflix-ai-report-source-arrow {
+  color: #ff9aa7;
+  transform: translate(1px, -1px);
+}
+
+
+/* INFLIX AI — balanced visual analysis summary */
+.inflix-ai .inflix-ai-report-primary {
+  width: 100%;
+  max-width: 100%;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+.inflix-ai .inflix-ai-report-title {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.inflix-ai .inflix-ai-report-meta {
+  font-size: 10px;
+}
+
+.inflix-ai .inflix-ai-report-source-arrow {
+  font-size: 12px;
+  transition: color 160ms ease;
+}
+
+.inflix-ai .inflix-ai-report-source:hover .inflix-ai-report-source-arrow {
+  transform: none;
+}

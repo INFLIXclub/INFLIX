@@ -129,3 +129,33 @@ test('rejects requests from an unapproved origin', async () => {
   assert.equal(result.nextCalled, false);
   assert.equal(result.res.statusCode, 403);
 });
+
+test('rejects a room member who tries to reuse another participant identity token', async () => {
+  const middleware = createAiAuth(async (_room, id) => ({ id, name: 'Test Guest' }));
+  const req = makeRequest(validHeaders);
+  req.aiSessions = {
+    verifyParticipantIdentity: async () => false,
+  };
+  const result = await runAuth(middleware, req);
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.res.statusCode, 401);
+  assert.match(result.res.body.error, /identity could not be verified/i);
+});
+
+test('binds legacy room members to their verified token on first AI access', async () => {
+  let registered = false;
+  const middleware = createAiAuth(async (_room, id) => ({ id, name: 'Test Guest' }));
+  const req = makeRequest(validHeaders);
+  req.aiSessions = {
+    verifyParticipantIdentity: async () => registered ? true : null,
+    registerParticipant: async ({ participantId, participantToken, existingParticipant }) => {
+      assert.equal(participantId, 'guest-123');
+      assert.equal(participantToken, 'secret-token');
+      assert.equal(existingParticipant, false);
+      registered = true;
+    },
+  };
+  const result = await runAuth(middleware, req);
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.nextError, null);
+});

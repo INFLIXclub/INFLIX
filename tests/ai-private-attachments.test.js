@@ -123,3 +123,27 @@ test('fails safely when private Blob storage is not configured', async () => {
     }
   }
 });
+
+
+test('shared room images use a separate private namespace without participant ownership', async () => {
+  process.env.AI_BLOB_READ_WRITE_TOKEN = 'test-private-token';
+  let uploaded;
+  const store = createPrivateAttachmentStore({
+    putBlob: async (pathname, body, options) => {
+      uploaded = { pathname, body, options };
+      return { url: 'https://private.example/blob' };
+    },
+  });
+
+  const result = await store.upload({
+    roomCode,
+    mode: 'shared',
+    buffer,
+    mimeType: 'image/png',
+  });
+
+  assert.match(result.id, /^[0-9a-f-]{36}$/i);
+  assert.equal(uploaded.pathname, `ai/shared/${roomCode}/${result.id}`);
+  assert.equal(uploaded.options.access, 'private');
+  assert.equal(uploaded.options.token, 'test-private-token');
+});

@@ -8,7 +8,7 @@ import { iceServers } from './ice.js';
 import { sameSecret, uploadHandler } from './uploads.js';
 import { authHandler } from './auth/http.js';
 import { feedbackHandler } from './feedback.js';
-import { createAiAuth, aiRateLimit, aiUpload, aiHandler, aiSessionHandler } from './ai/routes.js';
+import { createAiAuth, aiUpload, aiHandler, aiSessionHandler, aiAttachmentHandler } from './ai/routes.js';
 import { createMemoryAiSessionStore } from './ai/memorySessions.js';
 const FACEBOOK_HOSTS = new Set([
   'facebook.com',
@@ -149,7 +149,7 @@ const io = new Server(server, {
     cb(null, allowed);
   },
 });
-const aiSessions = createMemoryAiSessionStore();
+const aiSessions = createMemoryAiSessionStore({ ttlSeconds: null, maxMessages: null });
 const { rooms } = attachRooms(io, { aiSessions });
 app.locals.aiSessions = aiSessions;
 app.locals.io = io;
@@ -162,11 +162,11 @@ const aiAuth = createAiAuth((roomCode, participantId, participantToken) => {
 });
 
 app.get('/api/ai/session', aiAuth, aiSessionHandler);
+app.get('/api/ai/attachment', aiAuth, aiAttachmentHandler);
 
 app.post(
   '/api/ai/respond',
   aiAuth,
-  aiRateLimit,
   aiUpload,
   aiHandler,
 );
