@@ -645,8 +645,10 @@
 }.inflix-ai-close.is-active .inflix-ai-trigger-glyph {
   color: #e5485d;
   filter: drop-shadow(0 0 5px rgb(229 72 93 / 18%));
-}.inflix-ai-close.is-active .inflix-ai-trigger-accent {
-  background: #f2f3f5;
+}
+
+.inflix-ai-close.is-active .inflix-ai-trigger-accent {
+  background: #ffffff;
   filter: none;
 }.inflix-ai-mobile,
 .inflix-ai-mobile .inflix-ai-panel,
@@ -1663,4 +1665,285 @@
     padding: 0 10px;
     font-size: 10px;
   }
+}
+
+/* INFLIX AI — minimal mode switch */
+
+.inflix-ai-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.inflix-ai-mode-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background .2s ease, transform .2s ease;
+}
+
+.inflix-ai-mode-icon svg {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.inflix-ai-mode-icon.is-private {
+  color: #f5f5f7;
+}
+
+.inflix-ai-mode-icon.is-shared {
+  color: #ef4444;
+}
+
+.inflix-ai-mode-icon:hover {
+  background: rgb(255 255 255 / 7%);
+  transform: scale(1.06);
+}
+
+.inflix-ai-mode-toast {
+  color: #c8cbd1;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  animation: inflix-mode-toast-in 1.6s ease forwards;
+}
+
+@keyframes inflix-mode-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateX(5px);
+  }
+  15%, 75% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inflix-ai-mode-toast {
+    animation-duration: 1.6s;
+  }
+
+  .inflix-ai-mode-icon {
+    transition: none;
+  }
+}
+
+
+
+/* INFLIX AI — reference-matched outer icon and panel */
+.inflix-ai {
+  background: #08090b;
+}
+
+.inflix-ai-backdrop {
+  background: #08090b;
+}
+
+.inflix-ai-panel {
+  background: #191b1f;
+}
+
+.inflix-ai-header,
+.inflix-ai-content,
+.inflix-ai-conversation {
+  background: #191b1f;
+}
+
+.inflix-ai-header {
+  min-height: 62px;
+  padding: 0 14px;
+  gap: 0;
+  justify-content: space-between;
+  border: 0;
+  background: #191b1f;
+}
+
+/* Sparkle stays outside the AI panel, at its upper-left */
+.inflix-ai > .inflix-ai-close {
+  position: absolute;
+  z-index: 5;
+  top: max(14px, calc((100% - 760px) / 2 + 8px));
+  left: max(12px, calc((100% - 1080px) / 2 - 48px));
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  padding: 0;
+  color: #e5485d;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.inflix-ai > .inflix-ai-close .inflix-ai-trigger-glyph {
+  width: 30px;
+  height: 30px;
+  color: #e5485d;
+  filter: none;
+}
+
+.inflix-ai > .inflix-ai-close .inflix-ai-trigger-accent {
+  background: #e5485d;
+}
+
+/* Keep the mode icon at the far right */
+.inflix-ai-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+
+/* INFLIX AI — clean unified mobile layout */
+@media (max-width: 640px) {
+  .inflix-ai-mobile .inflix-ai-panel {
+    background: #191b1f !important;
+    border: 0 !important;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  /* No separate navbar strip */
+  .inflix-ai-mobile .inflix-ai-header {
+    position: relative;
+    display: flex;
+    flex: 0 0 58px;
+    min-height: 58px;
+    padding: 0 16px 0 54px;
+    gap: 0;
+    background: #191b1f !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* Sparkle at the left, aligned with the title */
+  .inflix-ai-mobile > .inflix-ai-close {
+    position: absolute;
+    z-index: 10;
+    top: 10px;
+    left: 12px;
+    width: 34px;
+    height: 36px;
+    color: #e5485d;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .inflix-ai-mobile .inflix-ai-brand {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+  }
+
+  .inflix-ai-mobile .inflix-ai-content,
+  .inflix-ai-mobile .inflix-ai-conversation,
+  .inflix-ai-mobile .inflix-ai-messages {
+    background: #191b1f !important;
+  }
+
+  .inflix-ai-mobile .inflix-ai-header-actions {
+    margin-left: auto;
+  }
+}
+
+
+/* Unified INFLIX AI header alignment */
+.inflix-ai .inflix-ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 62px;
+  padding: 0 18px;
+  background: #191b1f;
+}
+
+.inflix-ai .inflix-ai-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+}
+
+.inflix-ai .inflix-ai-header > .inflix-ai-brand .inflix-ai-close {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 30px;
+  height: 34px;
+  padding: 0;
+  color: #e5485d;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.inflix-ai .inflix-ai-brand strong {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: .04em;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai-mobile .inflix-ai-header {
+    min-height: 58px;
+    flex: 0 0 58px;
+    padding: 0 16px;
+    background: #191b1f;
+  }
+
+  .inflix-ai-mobile .inflix-ai-brand {
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .inflix-ai-mobile .inflix-ai-header > .inflix-ai-brand .inflix-ai-close {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 30px;
+    height: 34px;
+  }
+}
+
+.inflix-ai-brand {
+  gap: 4px;
+}
+
+.inflix-ai-brand .inflix-ai-close {
+  width: 30px;
+  flex: 0 0 30px;
+}
+
+.inflix-ai-mobile .inflix-ai-brand .inflix-ai-close {
+  width: 30px;
+  flex: 0 0 30px;
+}
+
+
+/* Red close sparkle: lift the white crystal up and out, matching the reference */
+.inflix-ai-close .inflix-ai-trigger-accent {
+  top: -2px;
+  right: -2px;
 }

@@ -15,7 +15,12 @@ export function isAllowedAuthOrigin(req) {
   const requestOrigin = normalizeOrigin(req.headers?.origin);
 
   // Browser-based authentication POST requests must include Origin.
-  if (!requestOrigin) return false;
+  if (!requestOrigin) {
+  return (
+    req.method === 'GET' &&
+    req.headers?.['sec-fetch-site'] === 'same-origin'
+  );
+}
 
   const configuredOrigins = (process.env.APP_ORIGIN || '')
     .split(',')

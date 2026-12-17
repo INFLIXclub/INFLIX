@@ -204,7 +204,11 @@ export function createAiSessionStore(
       };
 
       session.messages.push(message);
+      const removedMessages = session.messages.slice(0, -maxMessages);
       session.messages = session.messages.slice(-maxMessages);
+      const removedAttachmentIds = [
+        ...new Set(removedMessages.flatMap((item) => item.attachmentIds || [])),
+      ];
       session.updatedAt = Date.now();
       session.expiresAt = session.updatedAt + effectiveTtl * 1000;
       session.version += 1;
@@ -212,7 +216,7 @@ export function createAiSessionStore(
       await redis.set(key, JSON.stringify(session), 'EX', effectiveTtl);
       await redis.expire(indexKey(roomCode), effectiveTtl);
 
-      return { session, message };
+      return { session, message, removedAttachmentIds };
     } finally {
       await redis.eval(
         "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
@@ -223,23 +227,54 @@ export function createAiSessionStore(
     }
   }
 
-  async function deletePrivateSession(roomCode, participantId) {
+  async function deletePrivateSessionWithAttachments(roomCode, participantId) {
     const key = sessionKey(roomCode, 'private', participantId);
+    const session = parseSession(await redis.get(key));
     const deleted = await redis.del(key);
     await redis.srem(indexKey(roomCode), key);
-    return deleted > 0;
+
+    return {
+      deleted: deleted > 0,
+      attachmentIds: [
+        ...new Set((session?.messages || []).flatMap((message) => message.attachmentIds || [])),
+      ],
+    };
   }
 
-  async function deleteRoomSessions(roomCode) {
+  async function deletePrivateSession(roomCode, participantId) {
+    const result = await deletePrivateSessionWithAttachments(roomCode, participantId);
+    return result.deleted;
+  }
+
+  async function deleteRoomSessionsWithAttachments(roomCode) {
     const index = indexKey(roomCode);
     const keys = await redis.smembers(index);
+    const sessions = keys.length
+      ? await redis.mget(...keys)
+      : [];
+
+    const attachmentIds = [
+      ...new Set(
+        sessions
+          .map(parseSession)
+          .filter(Boolean)
+          .flatMap((session) =>
+            session.messages.flatMap((message) => message.attachmentIds || []),
+          ),
+      ),
+    ];
 
     if (keys.length) {
       await redis.del(...keys);
     }
 
     await redis.del(index);
-    return keys.length;
+    return { deleted: keys.length, attachmentIds };
+  }
+
+  async function deleteRoomSessions(roomCode) {
+    const result = await deleteRoomSessionsWithAttachments(roomCode);
+    return result.deleted;
   }
 
   return {
@@ -248,5 +283,7 @@ export function createAiSessionStore(
     appendMessage,
     deletePrivateSession,
     deleteRoomSessions,
+    deletePrivateSessionWithAttachments,
+    deleteRoomSessionsWithAttachments,
   };
 }

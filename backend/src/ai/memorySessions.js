@@ -169,7 +169,11 @@ export function createMemoryAiSessionStore({
       };
 
       session.messages.push(message);
+      const removedMessages = session.messages.slice(0, -maxMessages);
       session.messages = session.messages.slice(-maxMessages);
+      const removedAttachmentIds = [
+        ...new Set(removedMessages.flatMap((item) => item.attachmentIds || [])),
+      ];
       session.updatedAt = now;
       session.expiresAt = now + ttlSeconds * 1000;
       session.version += 1;
@@ -179,25 +183,52 @@ export function createMemoryAiSessionStore({
         expiresAt: session.expiresAt,
       });
 
-      return { session, message };
+      return { session, message, removedAttachmentIds };
     });
   }
 
-  async function deletePrivateSession(roomCode, participantId) {
+  async function deletePrivateSessionWithAttachments(roomCode, participantId) {
     const key = keyFor(roomCode, 'private', participantId);
+    const session = getLiveSession(key);
     const deleted = sessions.delete(key);
     roomIndexes.get(roomCode)?.delete(key);
-    return deleted;
+
+    return {
+      deleted,
+      attachmentIds: [
+        ...new Set((session?.messages || []).flatMap((message) => message.attachmentIds || [])),
+      ],
+    };
+  }
+
+  async function deletePrivateSession(roomCode, participantId) {
+    const result = await deletePrivateSessionWithAttachments(roomCode, participantId);
+    return result.deleted;
+  }
+
+  async function deleteRoomSessionsWithAttachments(roomCode) {
+    validateRoom(roomCode);
+    const keys = roomIndexes.get(roomCode) || new Set();
+    const deletedCount = keys.size;
+    const attachmentIds = [];
+
+    for (const key of [...keys]) {
+      const session = getLiveSession(key);
+      if (session) {
+        attachmentIds.push(
+          ...session.messages.flatMap((message) => message.attachmentIds || []),
+        );
+      }
+      sessions.delete(key);
+    }
+
+    roomIndexes.delete(roomCode);
+    return { deleted: deletedCount, attachmentIds: [...new Set(attachmentIds)] };
   }
 
   async function deleteRoomSessions(roomCode) {
-    validateRoom(roomCode);
-    const keys = roomIndexes.get(roomCode) || new Set();
-
-    for (const key of keys) sessions.delete(key);
-
-    roomIndexes.delete(roomCode);
-    return keys.size;
+    const result = await deleteRoomSessionsWithAttachments(roomCode);
+    return result.deleted;
   }
 
   return {
@@ -206,5 +237,7 @@ export function createMemoryAiSessionStore({
     appendMessage,
     deletePrivateSession,
     deleteRoomSessions,
+    deletePrivateSessionWithAttachments,
+    deleteRoomSessionsWithAttachments,
   };
 }

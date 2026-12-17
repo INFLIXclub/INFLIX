@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Plus, Send, Sparkles, X } from 'lucide-react';
 import './InflixAI.css';
 import type { Identity } from './types';
+import { socket } from './lib';
 
 type InflixAIProps = {
   open: boolean;
@@ -18,6 +19,9 @@ type Message = {
   text: string;
   imageUrl?: string;
   analysis?: VisualAnalysis;
+  authorName?: string;
+  authorParticipantId?: string;
+  createdAt?: number;
 };
 type VisualSource = { title: string; url: string; domain: string };
 type VisualAnalysis = {
@@ -136,12 +140,20 @@ export default function InflixAI({
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
-  const [showSharedNotice, setShowSharedNotice] = useState(false);
+  const [sharedMode, setSharedMode] = useState(false);
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [modeToast, setModeToast] = useState('');
+  const modeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const privateMessages = useRef<Message[]>([]);
+  const sharedVersion = useRef(-1);
+  const pendingSharedMessages = useRef<Message[]>([]);
+  const shouldAutoScroll = useRef(true);
   const [mobileBounds, setMobileBounds] = useState({ top: 0, right: 12, bottom: 76, left: 12 });
 
   const fileInput = useRef<HTMLInputElement>(null);
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const surfaceRef = useRef<HTMLElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const objectUrl = useRef<string | null>(null);
   const sentImageUrls = useRef<string[]>([]);
@@ -150,17 +162,92 @@ export default function InflixAI({
   const closeFallbackMs = 500;
 
   useEffect(() => {
-    if (phase !== 'open') return;
+    if (phase !== 'open' || !shouldAutoScroll.current) return;
 
     const frame = requestAnimationFrame(() => {
-      messagesEndRef.current?.scrollIntoView({
-        behavior: 'auto',
-        block: 'end',
-      });
+      const container = messagesContainerRef.current;
+      if (container) container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
     });
 
     return () => cancelAnimationFrame(frame);
   }, [messages, loading, phase]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const mode = sharedMode ? 'shared' : 'private';
+    const applySession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => {
+      if (session.roomCode && session.roomCode !== roomCode) return;
+      if (sharedMode && typeof session.version === 'number' && session.version < sharedVersion.current) return;
+      if (sharedMode && typeof session.version === 'number') sharedVersion.current = session.version;
+      if (!Array.isArray(session.messages)) return;
+      const next: Message[] = session.messages.flatMap((item) => {
+        if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
+        return [{
+          role: item.role,
+          text: item.content,
+          ...(Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string' ? { imageUrl: item.attachmentIds[0] } : {}),
+          ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
+          ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
+          ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
+        }];
+      });
+
+      if (!sharedMode) {
+        privateMessages.current = next;
+        setMessages(next);
+        return;
+      }
+
+      const pending = pendingSharedMessages.current.filter((message) =>
+        !next.some((saved) => saved.role === 'user' && saved.text === message.text && saved.authorParticipantId === message.authorParticipantId),
+      );
+      pendingSharedMessages.current = pending;
+      const merged = [...next, ...pending];
+      const signature = (items: Message[]) => JSON.stringify(items.map(({ role, text, imageUrl, authorParticipantId, createdAt }) => ({ role, text, imageUrl, authorParticipantId, createdAt })));
+      setMessages((current) => signature(current) === signature(merged) ? current : merged);
+    };
+
+    const receiveSession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => applySession(session);
+    if (sharedMode) {
+      socket.on('ai:session', receiveSession);
+      setSharedLoading(true);
+    }
+
+    const refreshSession = async (initial = false) => {
+      try {
+        const response = await fetch(`/api/ai/session?mode=${mode}`, {
+          credentials: 'same-origin',
+          headers: {
+            'X-INFLIX-Room-Code': roomCode,
+            'X-INFLIX-Participant-Id': identity.id,
+            'X-INFLIX-Participant-Token': identity.token,
+          },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Could not load the ${mode} conversation.`);
+        if (!cancelled) applySession(data.session);
+      } catch (error) {
+        if (!cancelled && initial) window.alert(error instanceof Error ? error.message : `Could not load the ${mode} conversation.`);
+      } finally {
+        if (!cancelled && initial && sharedMode) setSharedLoading(false);
+      }
+    };
+
+    void refreshSession(true);
+
+    // Shared AI still polls because the Vercel API and Socket.IO room server
+    // run separately. Private AI only needs its authoritative initial restore.
+    const poll = sharedMode
+      ? window.setInterval(() => { void refreshSession(false); }, 2000)
+      : null;
+
+    return () => {
+      cancelled = true;
+      if (poll !== null) window.clearInterval(poll);
+      if (sharedMode) socket.off('ai:session', receiveSession);
+    };
+  }, [open, sharedMode, roomCode, identity.id, identity.token]);
 
   useEffect(() => {
     const input = promptInput.current;
@@ -306,6 +393,7 @@ useEffect(() => {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     sentImageUrls.current.forEach((url) => URL.revokeObjectURL(url));
     if (closeTimer.current) clearTimeout(closeTimer.current);
+    if (modeToastTimer.current) clearTimeout(modeToastTimer.current);
   }, []);
 
   useEffect(() => {
@@ -348,7 +436,9 @@ const submit = async () => {
 
   // Keep existing image follow-up support.
   // Remove the image using the sidebar X button to switch to normal chat.
-  const requestImage = image ?? lastContextFile.current;
+  // Only analyze an image when the user attaches it to this message. Previous image context
+  // remains in the conversation transcript; never resend the old file for ordinary chat.
+  const requestImage = image;
   const question = prompt.trim() || (
     image ? 'What can you tell me about this image?' : ''
   );
@@ -370,14 +460,15 @@ const submit = async () => {
     sentImageUrls.current.push(sentImageUrl);
   }
 
-  setMessages((current) => [
-    ...current,
-    {
-      role: 'user',
-      text: question,
-      ...(sentImageUrl ? { imageUrl: sentImageUrl } : {}),
-    },
-  ]);
+  shouldAutoScroll.current = true;
+  const optimisticMessage: Message = {
+    role: 'user',
+    text: question,
+    ...(sentImageUrl ? { imageUrl: sentImageUrl } : {}),
+    ...(sharedMode ? { authorName: identity.name, authorParticipantId: identity.id, createdAt: Date.now() } : {}),
+  };
+  if (sharedMode) pendingSharedMessages.current = [...pendingSharedMessages.current, optimisticMessage];
+  setMessages((current) => [...current, optimisticMessage]);
 
   setPrompt('');
 
@@ -400,13 +491,14 @@ const submit = async () => {
     }
 
     formData.append('question', question);
+    formData.append('mode', sharedMode ? 'shared' : 'private');
 
     const history = messages.map((message) => ({
       role: message.role,
       content: message.text,
     }));
 
-    formData.append('history', JSON.stringify(history));
+    if (!sharedMode) formData.append('history', JSON.stringify(history));
     formData.append('newImage', String(isNewImage));
 
     const response = await fetch('/api/ai/respond', {
@@ -424,12 +516,33 @@ const submit = async () => {
       answer?: string;
       analysis?: unknown;
       error?: string;
+      session?: { roomCode?: string; messages?: Array<Record<string, unknown>> };
     } = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       throw new Error(
         data.error || 'INFLIX AI could not process your message.'
       );
+    }
+
+    if (data.session?.messages) {
+      const savedMessages = data.session.messages.flatMap((item): Message[] => {
+        if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
+        return [{
+          role: item.role,
+          text: item.content,
+          ...(Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string' ? { imageUrl: item.attachmentIds[0] } : {}),
+          ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
+          ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
+          ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
+        }];
+      });
+
+      if (sharedMode) pendingSharedMessages.current = [];
+      else privateMessages.current = savedMessages;
+
+      setMessages(savedMessages);
+      return;
     }
 
     const responseAnalysis = isVisualAnalysis(data.analysis)
@@ -445,6 +558,14 @@ const submit = async () => {
       },
     ]);
   } catch (error) {
+    if (sharedMode) {
+      pendingSharedMessages.current = pendingSharedMessages.current.filter((message) => message !== optimisticMessage);
+      setMessages((current) => [...current, {
+        role: 'assistant',
+        text: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
+      }]);
+      return;
+    }
     setMessages((current) => [
       ...current,
       {
@@ -459,6 +580,32 @@ const submit = async () => {
   }
 };
 
+
+const switchAiMode = () => {
+  const nextShared = !sharedMode;
+
+  if (sharedMode) {
+  setSharedMode(false);
+  setSharedLoading(false);
+  setMessages(privateMessages.current);
+} else {
+  setSharedLoading(true);
+    privateMessages.current = messages;
+    sharedVersion.current = -1;
+    setSharedMode(true);
+    setMessages([]);
+    if (image) removeImage();
+  }
+
+  setModeToast(nextShared ? 'Switched to Room' : 'Switched to Private');
+
+  if (modeToastTimer.current) clearTimeout(modeToastTimer.current);
+
+  modeToastTimer.current = setTimeout(() => {
+    setModeToast('');
+    modeToastTimer.current = null;
+  }, 1600);
+};
 
   const requestClose = () => {
     if (phase !== 'closing') setPhase('closing');
@@ -563,51 +710,68 @@ const submit = async () => {
       aria-modal="true"
       aria-label="INFLIX AI"
     >
-      <div className="inflix-ai-backdrop" />
-      <div className="inflix-ai-panel">
-        <header className="inflix-ai-header">
-          <button
-            className={`inflix-ai-close ${phase === 'open' ? 'is-active' : ''}`}
-            onClick={requestClose}
-            aria-label="Close INFLIX AI"
-            title="Close INFLIX AI"
-          >
-            <span className="inflix-ai-trigger-glyph" aria-hidden="true">
-              <Sparkles size={20} strokeWidth={2.1} />
-              <span className="inflix-ai-trigger-accent" />
-            </span>
-          </button>
-          <div className="inflix-ai-brand"><div><strong>INFLIX AI</strong></div></div>
-          <div className="inflix-ai-header-actions">
-            <button
-              type="button"
-              className="inflix-ai-shared-button"
-              onClick={() => setShowSharedNotice((current) => !current)}
-              aria-expanded={showSharedNotice}
-            >
-              <span className="inflix-ai-shared-indicator" />
-              Shared AI
-            </button>
-            {showSharedNotice && (
-              <div className="inflix-ai-shared-notice" role="status">
-                <strong>Shared AI is coming soon</strong>
-                <span>
-                  Your conversation is still private. Shared conversations
-                  will only begin after you explicitly switch modes and confirm.
-                </span>
-                <button type="button" onClick={() => setShowSharedNotice(false)}>
-                  Got it
-                </button>
-              </div>
-            )}
-          </div>
-        </header>
+
+
+
+<div className="inflix-ai-backdrop" />
+
+<div className="inflix-ai-panel">
+  <header className="inflix-ai-header">
+    <div className="inflix-ai-brand">
+      <button
+        type="button"
+        className={`inflix-ai-close ${phase === 'open' ? 'is-active' : ''}`}
+        onClick={requestClose}
+        aria-label="Close INFLIX AI"
+        title="Close INFLIX AI"
+      >
+        <span className="inflix-ai-trigger-glyph" aria-hidden="true">
+          <Sparkles size={23} strokeWidth={1.9} />
+          <span className="inflix-ai-trigger-accent" />
+        </span>
+      </button>
+
+      <div><strong>INFLIX AI</strong></div>
+    </div>
+
+    <div className="inflix-ai-header-actions">
+      {modeToast && (
+        <span className="inflix-ai-mode-toast" key={modeToast}>
+          {modeToast}
+        </span>
+      )}
+
+      <button
+        type="button"
+        className={`inflix-ai-mode-icon ${sharedMode ? 'is-shared' : 'is-private'}`}
+        onClick={switchAiMode}
+        aria-label={sharedMode ? 'Switch to Private AI' : 'Switch to Room AI'}
+        title={sharedMode ? 'Switch to Private AI' : 'Switch to Room AI'}
+        aria-pressed={sharedMode}
+      >
+        {sharedMode ? (
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="9" cy="8" r="3.1" />
+            <path d="M3.5 19c.4-3.2 2.3-5 5.5-5s5.1 1.8 5.5 5" />
+            <path d="M16 5.5a3 3 0 0 1 0 5.8M17 14c2.1.5 3.3 2.1 3.5 4.5" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="8" r="3.5" />
+            <path d="M5 20c.5-4 2.8-6 7-6s6.5 2 7 6" />
+          </svg>
+        )}
+      </button>
+    </div>
+  </header>
+
+
 
         <div className="inflix-ai-content">
 
           <main className="inflix-ai-conversation">
-            <div className="inflix-ai-messages">
-              {messages.length === 0 ? (
+            <div className="inflix-ai-messages" ref={messagesContainerRef} onScroll={(event) => { const element = event.currentTarget; shouldAutoScroll.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120; }}>
+              {messages.length === 0 && !(sharedMode && sharedLoading) ? (
                 <div className="inflix-ai-welcome">
                   <h2>Ask anything.</h2>
                   <p>Curious about a scene, a character or something you spotted? Bring it here.</p>
@@ -620,6 +784,9 @@ const submit = async () => {
               ) : messages.map((message, index) => (
                 message.role === 'user' ? (
                   <div className="inflix-ai-user-message-row" key={index}>
+                    {sharedMode && message.authorName && message.authorParticipantId !== identity.id && (
+                      <span className="inflix-ai-shared-author">{message.authorName}</span>
+                    )}
                     {message.imageUrl && (
                       <img className="inflix-ai-sent-image" src={message.imageUrl} alt="Image you sent" />
                     )}
@@ -635,7 +802,7 @@ const submit = async () => {
                 )
               ))}
 
-              {loading && <div className="inflix-ai-assistant-message">INFLIX AI is thinking...</div>}
+              {(loading || sharedLoading) && <div className="inflix-ai-assistant-message">{sharedLoading ? 'Loading shared conversation…' : 'INFLIX AI is thinking...'}</div>}
               <div ref={messagesEndRef} aria-hidden="true" />
             </div>
 
@@ -657,13 +824,13 @@ const submit = async () => {
                 className={`chat-composer inflix-ai-composer${prompt.length > 48 || prompt.includes('\n') ? ' is-expanded' : ''}`}
                 onSubmit={(event) => { event.preventDefault(); void submit(); }}
               >
-                <button className="inflix-ai-attach" type="button" onClick={() => fileInput.current?.click()} aria-label="Attach image">
+                <button className="inflix-ai-attach" type="button" onClick={() => fileInput.current?.click()} aria-label="Attach image" title="Attach image">
                   <Plus size={20} strokeWidth={1.8} />
                 </button>
                 <textarea
                   ref={promptInput}
                   aria-label="Ask INFLIX AI"
-                  placeholder="Ask INFLIX AI anything…"
+                  placeholder={sharedMode ? 'Ask everyone in this room…' : 'Ask INFLIX AI anything…'}
                   value={prompt}
                   onChange={(event) => setPrompt(event.target.value)}
                   onKeyDown={(event) => {
@@ -675,7 +842,7 @@ const submit = async () => {
                   rows={1}
                   maxLength={1500}
                 />
-                <button className="send-message" type="submit" disabled={loading || (!prompt.trim() && !image)} aria-label="Send message">
+                <button className="send-message" type="submit" disabled={loading || sharedLoading || (!prompt.trim() && !image)} aria-label="Send message">
                   <Send size={17} />
                 </button>
               </form>
