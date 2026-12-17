@@ -1045,7 +1045,7 @@ const switchAiMode = () => {
 
           <main className="inflix-ai-conversation">
             <div className="inflix-ai-messages" ref={messagesContainerRef} onScroll={(event) => { const element = event.currentTarget; shouldAutoScroll.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120; }}>
-              {messages.length === 0 && !(sharedMode && sharedLoading) ? (
+              {messages.length === 0 ? (
                 <div className="inflix-ai-welcome">
                   <h2>Ask anything.</h2>
                   <p>Curious about a scene, a character or something you spotted? Bring it here.</p>
@@ -1077,7 +1077,7 @@ const switchAiMode = () => {
                 )
               ))}
 
-              {(loading || sharedLoading) && <div className="inflix-ai-assistant-message">{sharedLoading ? 'Loading shared conversation…' : 'INFLIX AI is thinking...'}</div>}
+              {loading && <div className="inflix-ai-assistant-message">INFLIX AI is thinking...</div>}
               <div ref={messagesEndRef} aria-hidden="true" />
             </div>
 
