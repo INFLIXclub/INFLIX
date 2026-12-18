@@ -1,4 +1,6 @@
+import { getAuthDb } from './db.js';
 import {
+  validateDisplayName,
   registerAccount,
   verifyEmail,
   resendVerification,
@@ -24,6 +26,7 @@ import { getClientAddress } from './request.js';
 import { loginWithGoogle } from './services/google.js';
 
 const RATE_LIMITS = {
+  'display-name': { limit: 10, windowSeconds: 900 },
   signup: { limit: 10, windowSeconds: 3600 },
   verify: { limit: 20, windowSeconds: 900 },
   resend: { limit: 10, windowSeconds: 3600 },
@@ -169,6 +172,7 @@ export async function authHandler(req, res) {
     }
 
     const allowedMethods = {
+    'display-name': 'POST',
     signup: 'POST',
     verify: 'POST',
     resend: 'POST',
@@ -200,6 +204,27 @@ export async function authHandler(req, res) {
     const body = req.body && typeof req.body === 'object'
       ? req.body
       : {};
+
+    if (action === 'display-name') {
+      const token = getSessionToken(req);
+      const session = token ? await getSession(token) : null;
+      if (!session) return sendError(res, 401, 'UNAUTHENTICATED', 'Please sign in again.');
+
+      let displayName;
+      try {
+        displayName = validateDisplayName(typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ') : '');
+      } catch (error) {
+        return sendError(res, 400, 'INVALID_NAME', error.message);
+      }
+      const result = await getAuthDb().execute({
+        sql: 'UPDATE auth_users SET display_name = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+        args: [displayName, Math.floor(Date.now() / 1000), session.user.id],
+      });
+      if (Number(result.rowsAffected) !== 1) {
+        return sendError(res, 401, 'UNAUTHENTICATED', 'Please sign in again.');
+      }
+      return res.json({ ok: true, user: { ...session.user, displayName } });
+    }
 
     if (action === 'signup') {
       const result = await registerAccount({

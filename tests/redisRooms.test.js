@@ -91,6 +91,9 @@ test('Redis shares room state and Socket.IO events across independent servers', 
       true,
     );
     assert.deepEqual((await granted).queueAccess, [guestIdentity.id]);
+    const adult = { ...media, url: 'https://www.xvideos.com/embedframe/abc123' };
+    assert.equal((await emit(guest, 'media:add', { ...adult, adultConfirmed: true })).ok, false);
+    assert.equal((await emit(host, 'media:add', adult)).ok, false);
     assert.equal((await emit(guest, 'media:add', media)).ok, true);
     assert.equal((await emit(guest, 'playback:update', { mediaId, playing: false })).ok, false);
     assert.equal((await emit(guest, 'media:remove', { id: mediaId })).ok, false);

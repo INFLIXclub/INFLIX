@@ -108,7 +108,11 @@ export function shouldResearchEntertainment(question) {
 
   const specificMetadataQuestion = /\b(who\s+directed|who\s+wrote|who\s+produced|who\s+composed|who\s+is\s+in\s+the\s+cast|which\s+studio\s+animated|how\s+many\s+episodes|runtime\s+of|running\s+time\s+of|watch\s+order\s+for|chronological\s+order\s+for)\b/i.test(value);
 
-  return (entertainmentContext && changingInformation) || specificMetadataQuestion;
+  const deepResearchIntent = /\b(hidden details?|easter eggs?|fan theories?|fan theory|theories? (?:confirmed|canon|true)|(?:is|are) (?:this|that|the) (?:character )?theor(?:y|ies) (?:actually )?(?:confirmed|canon|true|official)|confirmed canon|is it canon|symbolism|symbolic meaning|foreshadowing|lore|timeline|chronological timeline|story connections?|character connections?|connections? between (?:these|the) (?:movies|films|shows|series)|director(?:'s)? inspirations?|what inspired|behind the scenes|production history|filming locations?|references? (?:to|in)|meaning behind)\b/i.test(value);
+
+  return (entertainmentContext && changingInformation) ||
+    specificMetadataQuestion ||
+    deepResearchIntent;
 }
 export function buildEntertainmentSearchQuery(question) {
   if (typeof question !== 'string') return '';
@@ -119,11 +123,15 @@ export function buildEntertainmentSearchQuery(question) {
   const metadataIntent = /\b(who\s+(directed|wrote|produced|composed)|who\s+is\s+in\s+the\s+cast|which\s+studio\s+animated|director|cast|actors?|runtime|release|studio|creator|author|mangaka|voice actors?|seasons?|episodes?|watch order|adapted from)\b/i.test(clean);
   const rankingIntent = /\b(ratings?|rankings?|ranked|highest-rated|box office|gross|collection)\b/i.test(clean);
 
-  const sourceGuidance = metadataIntent
-    ? 'official film anime studio distributor production company and reputable film databases'
-    : rankingIntent
-      ? 'current ratings, rating platform, official chart and reputable entertainment databases'
-      : 'reliable entertainment publications and official sources';
+  const deepAnalysisIntent = /\b(hidden details?|easter eggs?|fan theories?|fan theory|theories? (?:confirmed|canon|true)|(?:is|are) (?:this|that|the) (?:character )?theor(?:y|ies) (?:actually )?(?:confirmed|canon|true|official)|confirmed canon|is it canon|symbolism|symbolic meaning|foreshadowing|lore|timeline|chronological timeline|story connections?|character connections?|connections? between (?:these|the) (?:movies|films|shows|series)|director(?:'s)? inspirations?|what inspired|behind the scenes|production history|filming locations?|references? (?:to|in)|meaning behind)\b/i.test(clean);
+
+  const sourceGuidance = deepAnalysisIntent
+    ? 'official creator and director interviews, original source material, official canon references, production notes, reputable film and anime analysis, and credible entertainment journalism; distinguish confirmed facts from fan theories'
+    : metadataIntent
+      ? 'official film anime studio distributor production company and reputable film databases'
+      : rankingIntent
+        ? 'current ratings, rating platform, official chart and reputable entertainment databases'
+        : 'reliable entertainment publications and official sources';
 
   return `${clean} ${sourceGuidance} verified factual information`;
 }

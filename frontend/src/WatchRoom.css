@@ -248,11 +248,6 @@
   background: var(--rm-fill-hover);
   color: var(--ink);
 }
-.room-header .leave-button:hover {
-  background: var(--danger-tint);
-  color: var(--danger);
-}
-
 /* Reconnecting: a quiet pill over the stage, so nothing reflows. */
 .connection-banner {
   position: absolute;
@@ -1118,6 +1113,13 @@
   background: rgb(36 36 40 / 0.9);
   transform: translate(-50%, -50%) scale(1.05);
 }
+/* Keep the iframe's play glyph from showing through the room control. */
+.center-play-youtube {
+  background: #211f20;
+}
+.center-play-youtube:hover:not(:disabled) {
+  background: #303034;
+}
 .autoplay-prompt {
   position: absolute;
   /* Pointer movement wakes the control strip before the click lands. */
@@ -1944,6 +1946,19 @@
   border-radius: calc(9 * var(--u));
   color: var(--faint);
 }
+.queue-age-badge {
+  display: grid;
+  place-items: center;
+  width: calc(27 * var(--u));
+  aspect-ratio: 1;
+  border: 1.5px solid var(--rm-red-text);
+  border-radius: 50%;
+  color: var(--rm-white);
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+  line-height: 1;
+}
+.queue-art > canvas,
 .queue-art > img {
   position: absolute;
   inset: 0;
@@ -3038,6 +3053,46 @@
 
 
 /* Account profile control */
+.room-guest-account {
+  position: relative;
+  flex: none;
+}
+.room-guest-account .room-account-button {
+  color: var(--rm-muted, #bfc1ca);
+  background: var(--rm-pop);
+  border-color: var(--rm-line);
+}
+.room-guest-account .room-account-button:is(:hover, [aria-expanded="true"]) {
+  background: #303239;
+  color: white;
+}
+.room-guest-options {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 144px;
+  padding: 5px;
+  border: 1px solid var(--rm-line);
+  border-radius: 16px;
+  background: #1c1e24;
+  box-shadow: 0 10px 30px #0006;
+}
+.room-guest-options::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0 100%;
+}
+.room-guest-options button {
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  border-radius: 11px;
+  color: var(--rm-white);
+  font-size: 14px;
+}
+.room-guest-options button:is(:hover, :focus-visible) {
+  background: #33353e;
+}
 .room-account-button {
   width: 36px;
   height: 36px;
@@ -3108,8 +3163,7 @@
   gap: 4px;
 }
 
-.account-menu-profile strong,
-.account-menu-profile small {
+.account-menu-profile strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3118,17 +3172,6 @@
 .account-menu-profile strong {
   font-size: 13px;
   font-weight: 600;
-}
-
-.account-menu-profile small {
-  color: #92929b;
-  font-size: 11px;
-}
-
-.account-menu-divider {
-  height: 1px;
-  margin: 3px 0 7px;
-  background: rgba(255, 255, 255, 0.1);
 }
 
 .account-menu > button {
@@ -3589,4 +3632,9 @@ html body .account-dialog input:-webkit-autofill:focus {
     overscroll-behavior: contain;
     padding-bottom: 76px;
   }
+}
+
+.account-menu > button.room-leave-action,
+.room-guest-options button.room-leave-action {
+  color: #ff5269;
 }

@@ -1,3 +1,4 @@
+import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
 import { deleteUploads, droppedUploads } from './uploads.js';
@@ -6,7 +7,7 @@ import { cleanupAiRoom } from './ai/cleanup.js';
 const identity = z.object({
   id: z.string().uuid(),
   token: z.string().min(32).max(128),
-  name: z.string().trim().min(1).max(24),
+  name: z.string().trim().min(1).max(40),
 });
 const codeSchema = z.string().regex(/^[A-Z2-9]{6}$/);
 // A request about one person or one queue item. Whether it exists is checked afterwards, so
@@ -35,7 +36,7 @@ const mediaSchema = z.object({
 });
 // Sites for adults only. They can't be kept in sync, so each viewer chooses to show them, and
 // only the host can add them.
-const ADULT_HOSTS = /(^|\.)xvideos\.com$/i;
+const ADULT_HOSTS = /(^|\.)(?:xvideos\.com|redtube\.(?:com|net)|sunporno\.com)\.?$/i;
 export function isAdultUrl(value) {
   try {
     return ADULT_HOSTS.test(new URL(value).hostname);
@@ -43,6 +44,18 @@ export function isAdultUrl(value) {
     return false;
   }
 }
+export function roomMedia(room, by, data) {
+  const { adultConfirmed, ...fields } = mediaSchema.parse(data);
+  const adult = isAdultUrl(fields.url);
+  if (adult) {
+    if (!permitted(room, by, 'host'))
+      throw new Error('Only the host can add adult sites to the queue.');
+    if (!adultConfirmed)
+      throw new Error('Confirm that everyone in this room is 18 or older.');
+  }
+  return { ...fields, adult, id: randomUUID(), by };
+}
+
 // Sets up the peer-to-peer connection that streams such a file to someone watching. `role` is
 // the sender's end of it, and `link` tells one connection from the next between the same two.
 export const fileSignalSchema = z.object({
@@ -288,6 +301,12 @@ export function attachRooms(
       socket.data = {};
       remove(room, id);
     });
+    event('room:rename', (data) => {
+      const room = current();
+      room.people.get(socket.data.personId).name = identity.shape.name.parse(data?.name);
+      broadcast(room);
+    });
+
     event('room:settings', (data) => {
       const room = current('host');
       const input = z
@@ -360,20 +379,11 @@ export function attachRooms(
         id: randomUUID(),
       });
     });
+    event('media:poster', async (data) => queuePoster(await current(), data?.id));
     event('media:add', (data) => {
       const room = current('add');
       if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');
-      const { adultConfirmed, ...fields } = mediaSchema.parse(data);
-      // An adult site plays on every screen in the room, so only the host can add one, and only
-      // after confirming everyone there is an adult. Each viewer then chooses to show it.
-      const adult = isAdultUrl(fields.url);
-      if (adult) {
-        if (!permitted(room, socket.data.personId, 'host'))
-          throw new Error('Only the host can add adult sites to the queue.');
-        if (!adultConfirmed)
-          throw new Error('Confirm that everyone in this room is 18 or older.');
-      }
-      const media = { ...fields, adult, id: randomUUID(), by: socket.data.personId };
+      const media = roomMedia(room, socket.data.personId, data);
       room.playlist.push(media);
       if (!room.currentId) {
         room.currentId = media.id;

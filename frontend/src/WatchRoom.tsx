@@ -1,5 +1,5 @@
 import "./WatchRoom.css";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -44,7 +44,7 @@ import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
 import { embedFor, isSyncedEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
-import { chooseLocal, localUrl } from './localFiles';
+import { chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
 import InstallPill from './InstallPill';
 
 // The four companion panels. Chat is open on arrival, beside the movie; the dock or the
@@ -73,6 +73,53 @@ function guessKind(link: string): 'video' | 'audio' {
   }
 }
 
+function QueueFrame({ url }: { url: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const local = useSyncExternalStore(onLocalChange, () => chosenLocal(url));
+  const src = local || (/^https?:\/\/[^?#]+\.(mp4|webm|mov|m4v|ogv)(?:[?#]|$)/i.test(url) ? url : null);
+
+  useEffect(() => {
+    const surface = canvas.current;
+    if (!surface || !src) return;
+    // Decode one frame only for visible rows. Never seek the room's player.
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    let timer: number;
+    function release() {
+      window.clearTimeout(timer);
+      video.onloadedmetadata = video.onseeked = video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+    }
+    video.onloadedmetadata = () => {
+      if (!video.videoWidth || !Number.isFinite(video.duration)) return release();
+      video.currentTime = Math.min(1, video.duration * 0.15);
+    };
+    video.onseeked = () => {
+      const scale = Math.max(surface.width / video.videoWidth, surface.height / video.videoHeight);
+      const w = video.videoWidth * scale, h = video.videoHeight * scale;
+      surface.getContext('2d')?.drawImage(video, (surface.width - w) / 2, (surface.height - h) / 2, w, h);
+      release();
+    };
+    video.onerror = release;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      timer = window.setTimeout(release, 10000);
+      video.src = src;
+    });
+    observer.observe(surface);
+    return () => {
+      observer.disconnect();
+      release();
+    };
+  }, [src]);
+
+  return src ? <canvas key={src} ref={canvas} width={168} height={94} aria-hidden="true" /> : null;
+}
+
 type AccountUser = {
   id: string;
   email: string;
@@ -86,6 +133,8 @@ export default function WatchRoom({
   connected,
   askLeave,
   authUser,
+  onAuth,
+  authOpen,
   onAccountLogout,
   onAccountNameChange,
   onShare,
@@ -100,6 +149,8 @@ export default function WatchRoom({
   onLeave: () => Promise<void>;
   notify: (message: string) => void;
   authUser: AccountUser | null;
+  onAuth: (mode: 'login' | 'signup') => void;
+  authOpen: boolean;
   onAccountLogout: () => Promise<void>;
   onAccountNameChange: (name: string) => Promise<void>;
 }) {
@@ -172,6 +223,17 @@ export default function WatchRoom({
   const view = panel ?? lastPanel;
   // A closed drawer can't be tabbed into. Set directly, since React 18 ignores an `inert` prop.
   const drawerRef = useRef<HTMLElement>(null);
+  // Per viewer only. Never send a poster to the room or load one before consent.
+  const [posters, setPosters] = useState<Record<string, string>>({});
+  function loadPoster(id: string) {
+    if (posters[id]) return;
+    void request<{ poster: string | null }>('media:poster', { id })
+      .then(({ poster }) => {
+        if (poster) setPosters(previous => ({ ...previous, [id]: poster }));
+      })
+      .catch(() => {}); // Keep the age badge if a preview is unavailable.
+  }
+  const queueList = useRef<HTMLDivElement>(null);
   useEffect(() => {
     drawerRef.current?.toggleAttribute('inert', !panel);
   }, [panel]);
@@ -206,7 +268,7 @@ export default function WatchRoom({
   const [speakers, setSpeakers] = useState(true);
   const [reactions, setReactions] = useState<{ id: string; emoji: string; name: string }[]>([]);
   const isYouTubeLink = !!youtubeId(mediaUrl.trim());
-  // Plays in a site's own embedded player (YouTube, Vimeo, Facebook, Twitch, XVideos).
+  // Plays in the site's own embedded player.
   const linkEmbed = embedFor(mediaUrl.trim());
   const isEmbedLink = isYouTubeLink || !!linkEmbed;
   // Shown in the room, but its player can't be controlled from outside, so it isn't synced.
@@ -386,6 +448,10 @@ export default function WatchRoom({
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
+  function confirmLeave() {
+    setAccountMenuOpen(false);
+    setModal('leave');
+  }
   const closeMenu = useCallback(() => setMenuPos(null), []);
   const closeAccountMenu = useCallback(
   () => setAccountMenuOpen(false),
@@ -660,6 +726,7 @@ async function handleAccountLogout() {
       setAdultOk(false);
       closeModal();
       setPanel('queue');
+      queueList.current?.scrollTo({ top: 0 });
       notify('Added to your shared queue.');
     } catch (e) {
       setFormError((e as Error).message);
@@ -683,7 +750,7 @@ async function handleAccountLogout() {
     setModal('media');
   };
   return (
-    <div className={`watch-app ${panel ? 'with-panel' : ''}`}>
+    <div inert={authOpen} className={`watch-app ${panel ? 'with-panel' : ''}`}>
       {/* Watch rooms are built for real screens. A window too small to be usable gets a
           quiet notice while the room itself stays connected underneath — widen the window
           and the cinema is exactly where you left it. */}
@@ -740,17 +807,7 @@ async function handleAccountLogout() {
               <Settings size={18} strokeWidth={1.75} />
             </button>
           )}
-          <button
-            className="icon-button leave-button header-action"
-            onClick={() => setModal('leave')}
-            aria-label="Leave room"
-            title="Leave room"
-          >
-            <LogOut size={18} strokeWidth={1.75} />
-          </button>
-          {/* Small screens: the three actions above fold into this one menu. */}
-          
-          
+          {/* Small screens group invites and room settings here. */}
           <div className="header-more">
             <button
               ref={menuButton}
@@ -765,7 +822,33 @@ async function handleAccountLogout() {
             </button>
           </div>
 
-          {authUser && (
+          {!authUser ? (
+            <div
+              className="room-guest-account"
+              onPointerEnter={e => { if (e.pointerType === 'mouse') setAccountMenuOpen(true); }}
+              onPointerLeave={e => {
+                if (e.pointerType === 'mouse' && !accountMenuRef.current?.contains(document.activeElement))
+                  closeAccountMenu();
+              }}
+              onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) closeAccountMenu(); }}
+            >
+              <button
+                ref={accountButtonRef}
+                className="room-account-button"
+                aria-label="Account menu"
+                aria-expanded={accountMenuOpen}
+                onClick={e => setAccountMenuOpen(open => e.detail && matchMedia('(hover: hover)').matches ? true : !open)}
+              >
+                <User size={18} />
+              </button>
+              {accountMenuOpen && (
+                <div className="room-guest-options" ref={accountMenuRef}>
+                  <button onClick={() => { closeAccountMenu(); onAuth('login'); }}>Sign in</button>
+                  <button className="room-leave-action" onClick={confirmLeave}>Leave room</button>
+                </div>
+              )}
+            </div>
+          ) : (
             <button
               ref={accountButtonRef}
               type="button"
@@ -786,7 +869,7 @@ async function handleAccountLogout() {
                 />
               ) : (
                 <span>
-                  {(authUser.displayName || authUser.email)
+                  {(authUser.displayName || 'INFLIX user')
                     .charAt(0)
                     .toUpperCase()}
                 </span>
@@ -819,6 +902,7 @@ async function handleAccountLogout() {
           notify={notify}
           onFullscreen={setFullscreen}
           roomPanel={panel}
+          onReveal={loadPoster}
           overlay={
             <FullscreenChat
               notices={notices}
@@ -1014,13 +1098,11 @@ async function handleAccountLogout() {
                 )}
               </div>
               {room.playlist.length ? (
-                <div className="queue-list">
-                  {room.playlist.map((media) => {
-                    // Real art where the source provides it (YouTube); a quiet
-                    // placeholder for everything else. Nothing is invented.
+                <div className="queue-list" ref={queueList}>
+                  {room.playlist.slice().reverse().map((media) => {
                     const thumb = youtubeId(media.url)
                       ? `https://i.ytimg.com/vi/${youtubeId(media.url)}/mqdefault.jpg`
-                      : null;
+                      : posters[media.id];
                     // Embeds whose player can't be controlled from outside aren't synced.
                     const itemEmbed = embedFor(media.url);
                     const unsynced = !!itemEmbed && !isSyncedEmbed(itemEmbed);
@@ -1041,10 +1123,16 @@ async function handleAccountLogout() {
                           onClick={() => action('media:select', { id: media.id })}
                         >
                           <span className="queue-art">
-                            {media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
+                            {unsynced || media.adult ? (
+                              <span className="queue-age-badge">18+</span>
+                            ) : media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
+                            {!thumb && !itemEmbed && !media.adult && media.kind === 'video' && (
+                              <QueueFrame url={media.url} />
+                            )}
                             {thumb && (
                               <img
                                 src={thumb}
+                                referrerPolicy={posters[media.id] ? 'no-referrer' : undefined}
                                 alt=""
                                 loading="lazy"
                                 onError={(e) => e.currentTarget.remove()}
@@ -1337,7 +1425,7 @@ async function handleAccountLogout() {
                 <input
                   type="url"
                   value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
+                  onChange={(e) => { setMediaUrl(e.target.value); setAdultOk(false); }}
                   placeholder="https://example.com/a-great-movie.mp4"
                   maxLength={2048}
                   required
@@ -1588,7 +1676,7 @@ async function handleAccountLogout() {
           />
         ) : (
           <span>
-            {(authUser.displayName || authUser.email)
+            {(authUser.displayName || 'INFLIX user')
               .charAt(0)
               .toUpperCase()}
           </span>
@@ -1596,11 +1684,8 @@ async function handleAccountLogout() {
 
         <div>
           <strong>{authUser.displayName || 'INFLIX user'}</strong>
-          <small>{authUser.email}</small>
         </div>
       </div>
-
-      <div className="account-menu-divider" />
 
       <button
         type="button"
@@ -1629,6 +1714,11 @@ async function handleAccountLogout() {
       >
         <LogOut size={16} />
         Log out
+      </button>
+
+      <button type="button" role="menuitem" className="room-leave-action" onClick={confirmLeave}>
+        <ArrowRight size={16} />
+        Leave room
       </button>
 
       {accountError && (
@@ -1662,7 +1752,7 @@ async function handleAccountLogout() {
 
         <span className="account-dialog-eyebrow">YOUR ACCOUNT</span>
         <h2>Change your name</h2>
-        <p>This is how your account appears to you.</p>
+        <p>Everyone in this room will see your new name.</p>
 
         <input
           autoFocus
@@ -1783,18 +1873,6 @@ async function handleAccountLogout() {
                 Room settings
               </button>
             )}
-            <span className="header-menu-rule" role="separator" />
-            <button
-              role="menuitem"
-              className="danger"
-              onClick={() => {
-                closeMenu();
-                setModal('leave');
-              }}
-            >
-              <LogOut size={17} strokeWidth={1.75} />
-              Leave room
-            </button>
           </div>,
           document.body,
         )}

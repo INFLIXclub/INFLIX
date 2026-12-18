@@ -29,6 +29,7 @@ test('retries are serialized, scoped to the sender and mode, and never matched b
     await aiHandler({
       aiRoomCode: roomCode, aiParticipant: { id, name: 'PrivateName' }, aiSessions,
       aiWithSessionLock: callback => aiSessions.withSessionLock({ roomCode, mode }, callback),
+      aiChatWithInflix: async () => 'Hello from IZO.',
       body: { mode, requestId: key, question: 'hello' },
     }, res);
     assert.equal(res.statusCode, 200);

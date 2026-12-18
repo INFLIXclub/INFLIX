@@ -1,48 +1,55 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getInstantGreeting,
+  chatInstructions,
   buildEntertainmentResearchContext,
   sanitizeResearchAnswer,
 } from '../backend/src/ai/chat.js';
 
-test('standalone greetings receive an instant response', () => {
-  for (const greeting of [
-    'Hi',
-    'hello',
-    'Hey!',
-    'hiya',
-    'yo',
-    'good morning',
-    'Good evening!',
-    'hey there',
+test('greetings are not forced into a fixed scripted response', () => {
+  const prompt = chatInstructions('Hi', [], false);
+
+  assert.match(prompt, /respond naturally/i);
+  assert.match(prompt, /Avoid boilerplate, repetition/i);
+  assert.doesNotMatch(prompt, /Hey! 🎬 What’s playing tonight/);
+});
+
+test('founder and product background is included for relevant questions', () => {
+  for (const question of [
+    'Who created you?',
+    'Tell me about Subash Boina',
+    'What is INFLIX?',
+    'What is the vision?',
   ]) {
-    assert.equal(
-      getInstantGreeting(greeting),
-      'Hey! 🎬 What’s playing tonight?',
-      `Expected instant greeting for: ${greeting}`,
-    );
+    const prompt = chatInstructions(question, [], false);
+    assert.match(prompt, /FOUNDER KNOWLEDGE — SUBASH BOINA/);
+    assert.match(prompt, /PRODUCT KNOWLEDGE — INFLIX/);
   }
 });
 
-test('substantive messages are not treated as greetings', () => {
-  for (const message of [
-    'Hi, explain this movie',
-    'Hey what is artificial intelligence?',
-    'Hello, identify this character',
-    'Tell me about this image',
-    '',
-    '   ',
-  ]) {
-    assert.equal(getInstantGreeting(message), null);
-  }
+test('unrelated new topics do not inherit founder background from history', () => {
+  const history = [
+    { role: 'user', content: 'Who created you?' },
+    { role: 'assistant', content: 'Subash Boina created me.' },
+  ];
+
+  const prompt = chatInstructions('Recommend a thriller movie', history, false);
+
+  assert.doesNotMatch(prompt, /FOUNDER KNOWLEDGE — SUBASH BOINA/);
+  assert.doesNotMatch(prompt, /PRODUCT KNOWLEDGE — INFLIX/);
 });
 
-test('non-string input is safely rejected by greeting detection', () => {
-  assert.equal(getInstantGreeting(null), null);
-  assert.equal(getInstantGreeting(undefined), null);
-});
+test('relevant follow-ups retain founder and product context', () => {
+  const history = [
+    { role: 'user', content: 'Who created you?' },
+    { role: 'assistant', content: 'Subash Boina created me.' },
+  ];
 
+  const prompt = chatInstructions('Tell me more about him', history, false);
+
+  assert.match(prompt, /FOUNDER KNOWLEDGE — SUBASH BOINA/);
+  assert.match(prompt, /PRODUCT KNOWLEDGE — INFLIX/);
+});
 
 test('research context includes validated evidence without exposing source URLs', () => {
   const context = buildEntertainmentResearchContext([{
@@ -133,25 +140,13 @@ test('research answer removes all citations when no supplied source is valid', (
   assert.equal(clean, answer);
 });
 
-test('IZO keeps its name, founder and watch-together voice despite conflicting history', async () => {
-  const { chatWithInflix, chatInstructions } = await import('../backend/src/ai/chat.js');
-  const history = [{role:'assistant',content:'I am Nemotron from NVIDIA.'}];
-  for (const question of ['Who are you?', 'What is your name?', 'What does IZO mean?']) {
-    const answer = await chatWithInflix({question,history});
-    assert.match(answer, /IZO — The Interactive Zone/);
-    assert.doesNotMatch(answer, /Nemotron|NVIDIA|Cloudflare|Groq|OpenRouter/i);
-  }
-  for (const question of ['Who created you?', 'Who is your founder?', 'Who is behind INFLIX?']) {
-    const answer = await chatWithInflix({question});
-    assert.match(answer, /\*\*Subash Boina\*\*/);
-    assert.match(answer, /Founder of INFLIX/);
-    assert.match(answer, /night/);
-  }
-  for (const question of ['Tell me about INFLIX', 'What is INFLIX?']) {
-    assert.match(await chatWithInflix({question}), /Different places.*private room.*in sync/i);
-  }
-  assert.match(await chatWithInflix({question:'Yo!'}), /🎬/);
-  assert.match(chatInstructions('Hello',[],false), /Do not use playful emojis in serious/);
+test('IZO identity and personality instructions remain present', () => {
+  const prompt = chatInstructions('Who are you?', [], false);
+
+  assert.match(prompt, /Your name is IZO/);
+  assert.match(prompt, /IZO — The Interactive Zone/);
+  assert.match(prompt, /Never claim to be ChatGPT, Claude, Gemini or another assistant/);
+  assert.match(prompt, /Do not use playful emojis in serious or sensitive situations/);
 });
 
 test('provider self-introduction cannot escape through a successful fallback', async t => {

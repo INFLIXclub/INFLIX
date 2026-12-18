@@ -4,7 +4,7 @@
 import { YT_STATE, type YouTubeEngine } from './youtube';
 
 export type Embed = {
-  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos';
+  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos' | 'redtube' | 'sunporno';
   url: string;
 };
 
@@ -14,7 +14,7 @@ export type SyncedEmbed = {
 };
 
 export function isSyncedEmbed(embed: Embed): embed is SyncedEmbed {
-  return embed.site !== 'xvideos';
+  return embed.site === 'vimeo' || embed.site === 'facebook' || embed.site === 'twitch';
 }
 type Status = 'idle' | 'playing' | 'buffering' | 'paused' | 'ended';
 // What each site's player has to do; the rest is the same for all of them.
@@ -46,6 +46,20 @@ export function embedFor(link: string): Embed | null {
 
   const host = url.hostname.toLowerCase().replace(/^(www|m|web|player)\./, '');
 
+
+  // Build dedicated player URLs using only the video ID from the pasted link.
+  if (host === 'redtube.com' || host === 'redtube.net' || host === 'embed.redtube.net') {
+    const id = host === 'embed.redtube.net'
+      ? url.searchParams.get('id')
+      : url.pathname.match(/^\/(\d+)\/?$/)?.[1];
+    if (id && /^\d+$/.test(id))
+      return { site: 'redtube', url: `https://embed.redtube.net/?id=${id}` };
+  }
+  if (host === 'sunporno.com') {
+    const id = url.pathname.match(/^\/(?:v|embed)\/(\d+)(?:\/|$)/)?.[1];
+    if (id)
+      return { site: 'sunporno', url: `https://www.sunporno.com/embed/${id}?skin=skin-done` };
+  }
 
   // XVideos video pages and native iframe embeds
   if (host === 'xvideos.com') {

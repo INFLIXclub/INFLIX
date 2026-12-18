@@ -536,3 +536,23 @@ test('room size is bounded to eight participants', async () => {
   assert.equal(result.ok, false);
   assert.match(result.error, /full/);
 });
+
+for (const url of [
+  'https://xvideos.com/video.abc123/example',
+  'https://www.redtube.com/123',
+  'https://www.redtube.net/318832021',
+  'https://embed.redtube.net/?id=123',
+  'https://m.sunporno.com/v/123/example/',
+  'https://www.sunporno.com/embed/123',
+]) {
+  test(`${url} requires the host and explicit confirmation`, async () => {
+    const { host, room } = await setup();
+    const { socket } = await guest(room);
+    await emit(host, 'room:settings', { everyoneControls: true });
+    const video = { ...movie, url, adultConfirmed: true };
+    assert.equal((await emit(socket, 'media:add', video)).ok, false);
+    assert.equal((await emit(host, 'media:add', { ...video, adultConfirmed: false })).ok, false);
+    assert.equal((await emit(host, 'media:add', video)).ok, true);
+    assert.equal(service.rooms.get(room.code).playlist[0].adult, true);
+  });
+}

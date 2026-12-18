@@ -78,3 +78,43 @@ test('search query gives metadata questions relevant source guidance', () => {
   assert.match(query, /official film anime studio distributor/i);
   assert.match(query, /verified factual information/i);
 });
+
+test('researches deep entertainment investigations', () => {
+  for (const question of [
+    'What are the hidden details in this anime?',
+    'Find the Easter eggs in this movie',
+    'Is this fan theory actually confirmed?',
+    'Is this character theory canon?',
+    'Explain the symbolism in this film',
+    'Explain the foreshadowing in this series',
+    'Explain the complete lore and timeline of this franchise',
+    'What inspired this director?',
+    'What happened behind the scenes during production?',
+    'What are the connections between these movies?',
+  ]) {
+    assert.equal(shouldResearchEntertainment(question), true, question);
+  }
+});
+
+test('deep research queries request authoritative evidence', () => {
+  for (const question of [
+    'What are the hidden details in this anime?',
+    'Is this fan theory actually confirmed?',
+    'Explain the symbolism in this film',
+  ]) {
+    const query = buildEntertainmentSearchQuery(question);
+    assert.match(query, /official creator and director interviews/i);
+    assert.match(query, /confirmed facts from fan theories/i);
+  }
+});
+
+test('ordinary entertainment conversations still avoid unnecessary research', () => {
+  for (const question of [
+    'Was Inception a good movie?',
+    'Explain the ending of Interstellar',
+    'Recommend a psychological thriller',
+    'Hey, what are you watching?',
+  ]) {
+    assert.equal(shouldResearchEntertainment(question), false, question);
+  }
+});

@@ -1,3 +1,4 @@
+import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -11,6 +12,7 @@ import {
   fileSignalSchema,
   permitted,
   positionAt,
+  roomMedia,
 } from './rooms.js';
 import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
 import { createAiSessionStore } from './ai/sessions.js';
@@ -19,19 +21,9 @@ import { cleanupAiRoom } from './ai/cleanup.js';
 const identitySchema = z.object({
   id: z.string().uuid(),
   token: z.string().min(32).max(128),
-  name: z.string().trim().min(1).max(24),
+  name: z.string().trim().min(1).max(40),
 });
 const codeSchema = z.string().regex(/^[A-Z2-9]{6}$/);
-const mediaSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  url: z
-    .string()
-    .url()
-    .max(2048)
-    // A web link, or a file played from the device of whoever added it (its name and size).
-    .refine((url) => /^https?:\/\//i.test(url) || /^local:[^#]+#\d+$/.test(url)),
-  kind: z.enum(['video', 'audio']),
-});
 const key = (code) => `inflix:room:${code}`;
 const lockKey = (code) => `inflix:lock:${code}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -388,6 +380,13 @@ export async function attachRedisRooms(
       socket.data = {};
       if (Object.keys(room.people).length) broadcast(room);
     });
+    event('room:rename', async (data) => {
+      const name = identitySchema.shape.name.parse(data?.name);
+      await change((room) => {
+        room.people[socket.data.personId].name = name;
+      });
+    });
+
     event('room:settings', async (data) => {
       const input = z
         .object({
@@ -477,12 +476,13 @@ export async function attachRedisRooms(
         id: randomUUID(),
       });
     });
+    event('media:poster', async (data) => queuePoster(await current(), data?.id));
     event('media:add', async (data) => {
-      const media = { ...mediaSchema.parse(data), id: randomUUID(), by: socket.data.personId };
       await change(
         (room) => {
           if (room.playlist.length >= 40)
             throw new Error('Your queue is full. Remove an item first.');
+          const media = roomMedia(room, socket.data.personId, data);
           room.playlist.push(media);
           if (!room.currentId) {
             room.currentId = media.id;

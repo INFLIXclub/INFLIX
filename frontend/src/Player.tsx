@@ -75,6 +75,7 @@ export default function Player({
   notify,
   overlay,
   onFullscreen,
+  onReveal,
   roomPanel = null,
 }: {
   room: Room;
@@ -90,6 +91,7 @@ export default function Player({
   onFullscreen?: (on: boolean) => void;
   // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
   roomPanel?: string | null;
+  onReveal: (id: string) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const youtubeRef = useRef<HTMLDivElement>(null);
@@ -180,11 +182,11 @@ export default function Player({
   const videoId = media ? youtubeId(media.url) : null;
 
   const embed = media && !videoId ? embedFor(media.url) : null;
-  // A plain iframe (XVideos): it has no player API, so it is shown but never synced or driven.
-  const xvideos = embed?.site === 'xvideos';
+  // A plain iframe: it has no player API, so it is shown but never synced or driven.
+  const plainEmbed = !!embed && !isSyncedEmbed(embed);
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
   // Adult sites stay covered on each screen until that viewer chooses to show them.
-  const adult = xvideos || !!media?.adult;
+  const adult = plainEmbed || !!media?.adult;
   const [revealed, setRevealed] = useState<string | null>(null);
   const covered = adult && revealed !== media?.id;
 
@@ -539,7 +541,7 @@ export default function Player({
 
     // One chain, so only a single source is ever set up. (Before, an XVideos link also fell
     // through to the last branch and the hidden <video> tried to load the page as a file.)
-    if (xvideos) {
+    if (plainEmbed) {
       // A plain iframe with no player API: it is shown, but never synced or driven.
       el.pause();
       el.removeAttribute('src');
@@ -676,7 +678,7 @@ export default function Player({
       engineRef.current = null;
       hls?.destroy();
       youtube?.destroy();
-      if (xvideos) host.replaceChildren();
+      if (plainEmbed) host.replaceChildren();
       el.pause();
       el.removeAttribute('src');
       el.load();
@@ -686,14 +688,14 @@ export default function Player({
     engineRef.current?.setVolume(volume, muted || silenced);
   }, [volume, muted, silenced, media?.id]);
   // Lock-screen and notification controls. They also help the browser keep the movie or song
-  // playing while the page is in the background. Skipped for a plain iframe (XVideos): it
+  // playing while the page is in the background. Skipped for a plain iframe: it
   // can't obey them, so they would only send commands to the room that nothing follows.
   const updateRef = useRef(update);
   updateRef.current = update;
   const hereRef = useRef(here);
   hereRef.current = here;
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !media || xvideos) return;
+    if (!('mediaSession' in navigator) || !media || plainEmbed) return;
     const session = navigator.mediaSession;
     session.metadata = new MediaMetadata({
       title: media.title,
@@ -728,12 +730,12 @@ export default function Player({
           /* not supported in this browser */
         }
     };
-  }, [media?.id, media?.title, room.name, canControl, xvideos]);
+  }, [media?.id, media?.title, room.name, canControl, plainEmbed]);
   useEffect(() => {
     if ('mediaSession' in navigator)
       navigator.mediaSession.playbackState =
-        media && !xvideos ? (playback.playing ? 'playing' : 'paused') : 'none';
-  }, [playback.playing, media, xvideos]);
+        media && !plainEmbed ? (playback.playing ? 'playing' : 'paused') : 'none';
+  }, [playback.playing, media, plainEmbed]);
   async function update(patch: Partial<Playback>) {
     if (!canControl || !room.currentId) return;
     try {
@@ -872,6 +874,8 @@ export default function Player({
   }, [playback.playing, aiOpen]);
 
 
+  const screenshotInput = useRef<HTMLInputElement>(null);
+  const needsScreenshot = embedded && !navigator.mediaDevices?.getDisplayMedia;
   async function captureFrame() {
     let captureStream: MediaStream | null = null;
 
@@ -882,18 +886,25 @@ export default function Player({
       if (embedded) {
         // YouTube and other embedded players cannot be read directly.
         // Capture the visible INFLIX browser tab with user permission.
-        if (!navigator.mediaDevices?.getDisplayMedia) {
-          throw new Error('Browser tab capture is not supported in this browser.');
+        if (needsScreenshot) {
+          screenshotInput.current?.click();
+          return;
         }
 
         captureStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
+          video: { displaySurface: 'browser' },
           audio: false,
-        });
+          preferCurrentTab: true,
+        } as DisplayMediaStreamOptions);
 
         const track = captureStream.getVideoTracks()[0];
         if (!track || track.readyState !== 'live') {
           throw new Error('No active screen capture was selected.');
+        }
+        const surface = track.getSettings().displaySurface;
+        if (surface && surface !== 'browser') {
+          notify('Choose the INFLIX browser tab to capture the video.');
+          return;
         }
 
         const captureVideo = document.createElement('video');
@@ -908,7 +919,7 @@ export default function Player({
         }
 
         // Crop the captured tab to the actual player area.
-        const player = containerRef.current;
+        const player = youtubeRef.current;
         if (!player) throw new Error('The player is unavailable.');
 
         const rect = player.getBoundingClientRect();
@@ -1004,7 +1015,6 @@ export default function Player({
             : 'Screenshot capture failed.';
 
       notify(message);
-      openAI();
     } finally {
       captureStream?.getTracks().forEach((track) => track.stop());
     }
@@ -1029,6 +1039,26 @@ export default function Player({
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       {isFullscreen && overlay}
+      {needsScreenshot && (
+        <input
+          ref={screenshotInput}
+          type="file"
+          hidden
+          accept="image/jpeg,image/png,image/webp"
+          aria-label="Choose a saved screenshot"
+          onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+              notify('Choose a JPEG, PNG or WebP screenshot up to 8 MB.');
+              return;
+            }
+            setAiImage(file);
+            openAI();
+          }}
+        />
+      )}
       <div
         className={`player-screen ${audio ? 'audio-screen' : ''}`}
         onPointerMove={wake}
@@ -1051,12 +1081,12 @@ export default function Player({
                 </span>
               </button>
             )}
-            {!!media && !audio && !covered && !xvideos && !controlsHidden && (
+            {!!media && !audio && !covered && !plainEmbed && !controlsHidden && (
               <button
                 className="inflix-ai-player-icon inflix-ai-camera"
                 onClick={() => void captureFrame()}
-                aria-label="Capture current video frame"
-                title="Capture frame"
+                aria-label={needsScreenshot ? 'Attach a saved screenshot' : 'Capture current video frame'}
+                title={needsScreenshot ? 'Attach a saved screenshot' : embedded ? 'Capture from this tab' : 'Capture frame'}
               >
                 <Camera size={18} />
               </button>
@@ -1066,8 +1096,8 @@ export default function Player({
         <div className="youtube-host" ref={youtubeRef} hidden={!embedded} />
         {/* Keeps taps off YouTube's own player, so it behaves like the <video> below. While
             playback is blocked it steps aside: some phones only start after a tap on YouTube.
-            Never over a plain iframe (XVideos), whose own controls must stay clickable. */}
-        {embedded && !blocked && !xvideos && (
+            Never over a plain iframe, whose own controls must stay clickable. */}
+        {embedded && !blocked && !plainEmbed && (
           <div className="youtube-shield" onClick={screenClick} />
         )}
         <video
@@ -1146,9 +1176,9 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !playback.playing && !error && !loading && !needsFile && !xvideos && !covered && (
+        {!!media && !playback.playing && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
-            className="center-play"
+            className={videoId ? 'center-play center-play-youtube' : 'center-play'}
             onClick={toggle}
             disabled={!canControl && !blocked}
             aria-label={
@@ -1162,7 +1192,8 @@ export default function Player({
             <Play size={29} fill="currentColor" />
           </button>
         )}
-        {loading && !error && media && !needsFile && (
+        {/* YouTube draws its own buffering indicator inside the iframe. */}
+        {loading && !videoId && !error && media && !needsFile && (
           <div className="player-buffer">
             <LoaderCircle className="spin" size={28} />
             <span>
@@ -1214,7 +1245,7 @@ export default function Player({
               This one is for adults only and can’t be kept in sync. Show it on this screen only if
               you’re 18 or older.
             </p>
-            <button className="button secondary" onClick={() => setRevealed(media.id)}>
+            <button className="button secondary" onClick={() => { setRevealed(media.id); onReveal(media.id); }}>
               Show it
             </button>
           </div>
@@ -1232,21 +1263,19 @@ export default function Player({
           </button>
         )}
 
-        {xvideos ? (
-          <>
-            <div className="player-controls plain-controls">
-              <div className="control-row">
-                <span style={{ flex: 1 }} />
-                <button
-                  className="icon-button"
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                  onClick={fullscreen}
-                >
-                  {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-                </button>
-              </div>
+        {plainEmbed ? (
+          <div className="player-controls plain-controls">
+            <div className="control-row">
+              <span style={{ flex: 1 }} />
+              <button
+                className="icon-button"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                onClick={fullscreen}
+              >
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
             </div>
-          </>
+          </div>
         ) : (
           <div className="player-controls">
             <div className="control-row">

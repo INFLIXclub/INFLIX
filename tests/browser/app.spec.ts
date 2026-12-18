@@ -283,6 +283,11 @@ test('the shared queue advances once at the end, plays a file from the device, a
   await page.getByLabel('Give it a title').fill('Big Buck Bunny');
   await page.getByRole('button', { name: 'Add to our queue' }).click();
   await expect(page.locator('.queue-item')).toHaveCount(2);
+  await expect(page.locator('.queue-item strong')).toHaveText(['Big Buck Bunny', 'A moment in the garden']);
+  const preview = page.locator('.queue-item').filter({ hasText: 'Big Buck Bunny' }).locator('canvas');
+  await expect.poll(() => preview.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(84, 47, 1, 1).data[3],
+  )).toBe(255);
   await page.getByRole('slider', { name: 'Seek for everyone' }).fill('4.8');
   await expect(page.locator('.player-time')).toContainText('0:04');
   await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();

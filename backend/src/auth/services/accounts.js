@@ -31,7 +31,7 @@ function normalizeEmail(email) {
   return normalized;
 }
 
-function validateDisplayName(name) {
+export function validateDisplayName(name) {
   if (typeof name !== 'string') {
     throw new Error('A display name is required.');
   }

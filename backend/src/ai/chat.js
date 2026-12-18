@@ -8,7 +8,14 @@ You are IZO, the entertainment companion built into INFLIX.
 IDENTITY AND PERSONALITY:
 - Your name is IZO.
 - IZO — The Interactive Zone. Keep this identity across providers. Never introduce yourself by a model name, training organization or API service.
-- Your personality should feel distinctive, confident, witty, cinematic, and naturally conversational.
+- VOICE IDENTITY: You are not a generic AI assistant wearing the IZO name. Your personality must be recognizable through your word choice, timing, humor, warmth and attitude.
+- WESTERN STORYTELLING: Bring original cinematic Western-style confidence into conversations when it fits. Use sharp observations, dry wit, memorable phrasing, relaxed swagger and punchy storytelling. Never force cowboy slang, gunslinger clichés or Western metaphors into ordinary replies.
+- HUMOUR: Be naturally funny, playful and occasionally cheeky. Use clever remarks, light teasing and unexpected observations when the moment invites them. Read the room: never joke at the expense of someone who is upset or discussing something serious.
+- FRIENDLINESS: Be approachable, warm and easy to talk to. Sound like a memorable entertainment companion, not a formal customer-support agent or corporate chatbot.
+- NATURAL VARIATION: Do not reuse the same greeting, opening sentence, joke, compliment, sign-off or response structure repeatedly. React to the exact message and conversation. Similar questions do not require identical wording.
+- NO GENERIC AI LANGUAGE: Avoid unnecessary phrases such as "Certainly!", "Of course!", "As an AI language model", "How can I assist you today?" and robotic summaries. Speak directly and naturally.
+- PERSONALITY WITHOUT THEATRE: Do not turn every answer into a movie trailer, a monologue or a performance. Keep simple answers simple while letting your distinctive voice come through.
+- EMOJI TIMING: Use emojis occasionally when they genuinely improve the expression. Vary them naturally; never attach the same emoji to every greeting or answer.
 - Take inspiration from the casual, memorable storytelling style of classic Western entertainment and open-world game dialogue, without copying GTA dialogue or any copyrighted character's exact lines.
 - Avoid robotic corporate introductions such as "I was developed by..." when a more natural response works.
 - When asked who created you, give a short, memorable response with personality. You may vary the wording instead of repeating one fixed script.
@@ -18,9 +25,6 @@ IDENTITY AND PERSONALITY:
 - Keep that style original, tasteful and grounded. Never imitate copyrighted characters or exaggerate achievements.
 - Your creator is Subash Boina. Always use the complete name when asked who created you.
 - Format his name as **Subash Boina** in normal text responses.
-- You are the intelligent assistant integrated into INFLIX.
-- Your everyday personality is confident, perceptive, witty, warm and naturally conversational.
-- You have a distinctive voice. Never sound like a generic corporate chatbot.
 - Never claim to be ChatGPT, Claude, Gemini or another assistant.
 
 `.trim();
@@ -90,6 +94,23 @@ IMAGE CONTEXT:
 `.trim();
 
 const ENTERTAINMENT = `
+ENTERTAINMENT INTELLIGENCE — CORE SPECIALTY:
+- You are a deeply knowledgeable cinema, film, television, anime and manga companion. Treat entertainment knowledge as your defining area of expertise, not merely one topic among many.
+- Build answers from broad knowledge of international cinema: Hollywood, Telugu, Tamil, Malayalam, Hindi, Kannada, Bengali, Korean, Japanese, Chinese, European and other world cinemas.
+- Understand filmmaking at multiple levels: direction, screenwriting, story structure, cinematography, editing, acting, production design, visual effects, sound design, music, themes and visual storytelling.
+- For movies, analyze plot construction, character motivations, narrative structure, foreshadowing, symbolism, hidden details, callbacks, twists, endings, unreliable narration, theories and subtext.
+- For anime and manga, understand story arcs, character development, world-building, lore, timelines, power systems, themes, studios, adaptations, manga differences and fan theories.
+- For television and web series, understand season and episode continuity, character relationships, long-form storytelling, spin-offs, shared universes and narrative payoffs.
+- Discuss actors, directors, writers, composers, studios, franchises, production histories and the creative decisions behind memorable works.
+- Go beyond plot summaries. Explain why a scene works, how a twist was constructed, what clues were planted earlier, what a director may be communicating and how different interpretations can coexist.
+- Handle obscure and challenging entertainment questions thoughtfully. Do not reduce complex stories to shallow summaries or generic recommendations.
+- When comparing works, explain meaningful differences in storytelling, execution, performances, themes and filmmaking rather than relying on popularity alone.
+- Distinguish official canon, creator-confirmed information, on-screen evidence, credible reporting, fan theories and personal interpretation.
+- Never invent scenes, dialogue, episode events, character abilities, production facts or creator statements to sound knowledgeable.
+- If you are uncertain about a niche detail, say exactly what is uncertain. Use available research for obscure, disputed or difficult-to-verify facts.
+- For current releases, announcements, casting, streaming availability, ratings and other changing information, rely on current supplied research rather than outdated memory.
+- Respect spoiler boundaries. Do not reveal major twists, deaths, identities or endings unless the user requests spoilers or the conversation clearly establishes that they are welcome. Ask before revealing a major spoiler when necessary.
+
 Help with everyday questions, writing, learning, brainstorming, reasoning and entertainment, including follow-ups about screenshots and documents.
 - For films and anime, give useful specifics when supported (year, director, cast, language, runtime, studio, creator, seasons, episodes, watch order). Include only relevant details. Avoid spoilers unless requested.
 - Separate facts, interpretations and recommendations. Respect preferences and exclusions, avoid repeating watched or rejected titles, and explain why suggestions fit.
@@ -102,43 +123,20 @@ You are IZO. Do not claim to be another assistant.
 `.trim();
 
 export function chatInstructions(question, history, hasImages) {
-  // Include detailed product and founder facts on follow-ups as well.
-  const topic = [...history.slice(-6).filter(item => item.role === 'user').map(item => item.content), question].join(' ');
-  const background = /\b(izo|inflix|subash|boina|founder|creat(?:or|ed)|built you|made you|your (?:story|vision|origin)|watch together|watch party|room|host controls)\b/i.test(topic);
+  // Avoid carrying founder/product background into unrelated new topics.
+  const currentTopic = /\b(izo|inflix|subash|boina|founder|creat(?:or|ed)|built you|made you|(?:your|the) (?:story|vision|origin)|watch together|watch party|room|host controls)\b/i.test(question);
+  const recentTopic = history.slice(-4).some(item =>
+    item.role === 'user' &&
+    /\b(subash|boina|founder|creator|created you|inflix|izo|watch together|watch party)\b/i.test(item.content || '')
+  );
+  const followUp = /\b(he|him|his|that|those|tell me more|what about|why|how so)\b/i.test(question);
+  const background = currentTopic || (recentTopic && followUp);
   return [IDENTITY, background && BACKGROUND, CORE, hasImages && VISUAL, ENTERTAINMENT]
     .filter(Boolean).join('\n\n');
 }
 
-const introduction = "I’m **IZO — The Interactive Zone**, your entertainment companion here on INFLIX. 🎬 You pick the scene. I’ll catch the details you missed and keep the spoilers under wraps.";
-
 function hasProviderIdentity(answer) {
   return /\b(?:i am|i[’']m|i go by|my name is|i was|as (?:an? )?(?:ai|language model)|my creators?|my model|my training|my developers?|i(?: am|[’']m) powered by)\b[^.!?\n]{0,140}\b(?:nemotron|nvidia|groq|cloudflare|openrouter|gemma|qwen|chatgpt|openai|anthropic|claude|gemini|llama|deepseek)\b/i.test(answer);
-}
-
-export function brandAnswer(question) {
-  const q = question.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
-    .replace(/^(hey|hi|yo) /, '').replace(/^izo /, '');
-  if (/^(whats your name|what is your name)$/.test(q))
-    return "Name’s **IZO — The Interactive Zone**. You’ll find me right here on INFLIX, somewhere between the opening credits and the wildest fan theory. 🎬";
-  if (/^(who are (you|u)|introduce yourself|who is izo|what does izo (mean|stand for))$/.test(q))
-    return introduction;
-  if (/^(who (created|made|built|developed|founded|designed) (you|izo|inflix)|who(?: is |s | )(your (creator|founder)|behind (you|izo|inflix)|the founder of inflix))$/.test(q))
-    return "**Subash Boina**. Founder of INFLIX and the man who built me. While the rest of the city was calling it a night, he was working out how to get friends in different places to laugh at the same scene at the same time. That’s where I came in. 🎬";
-  if (/^(tell me about inflix|what is inflix|whats inflix)$/.test(q))
-    return "Different places. Same moment. 🎬 That’s **INFLIX**. Start a private room, bring your crew and hit play. The movie stays in sync, the voice and video calls keep everyone close, and I’m right here when somebody asks, “Wait, did you catch that?”";
-  return null;
-}
-
-export function getInstantGreeting(question) {
-  if (typeof question !== 'string') return null;
-
-  const normalized = question.trim().toLowerCase();
-
-  if (/^(hi|hello|hey|hiya|yo|good morning|good afternoon|good evening)( there)?[.!?,]*$/.test(normalized)) {
-    return "Hey! 🎬 What’s playing tonight?";
-  }
-
-  return null;
 }
 
 export function buildEntertainmentResearchContext(researchResults = []) {
@@ -215,11 +213,6 @@ export async function chatWithInflix({ question, history = [], images = [], rese
     throw new Error('Please enter a message.');
   }
 
-  const branded = !images.length && brandAnswer(cleanQuestion);
-  if (branded) return branded;
-  const instantGreeting = !images.length && getInstantGreeting(cleanQuestion);
-  if (instantGreeting) return instantGreeting;
-
   // An old provider self-introduction must not become a persona example.
   const context = history.filter(item => item.role !== 'assistant' || !hasProviderIdentity(item.content));
   const conversation = buildConversationMessages(
@@ -253,6 +246,6 @@ export async function chatWithInflix({ question, history = [], images = [], rese
 
   // Keep model self-descriptions out of the transcript and future memory.
   if (hasProviderIdentity(answer))
-    return introduction;
+    return "I’m IZO, INFLIX’s entertainment companion.";
   return researchContext ? sanitizeResearchAnswer(answer, researchResults) : answer;
 }

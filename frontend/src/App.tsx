@@ -294,7 +294,7 @@ function EntryScreen({
 
                 aria-label="Your name"
 
-                maxLength={24}
+                maxLength={40}
 
                 required
 
@@ -458,15 +458,15 @@ export default function App() {
 
   const [connected, setConnected] = useState(socket.connected);
 
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
 
 
-  const openAuth = useCallback(() => setAuthOpen(true), []);
+  const openAuth = useCallback(() => setAuthMode('login'), []);
 
-  const closeAuth = useCallback(() => setAuthOpen(false), []);
+  const closeAuth = useCallback(() => setAuthMode(null), []);
 
 
 
@@ -623,7 +623,11 @@ useEffect(() => {
 
   const [code, setCode] = useState(() => readRoute().code);
 
-  const [name, setName] = useState(identity.name);
+  const [entryName, setName] = useState<string | null>(null);
+  const name = entryName ?? (authUser?.displayName || identity.name);
+  useEffect(() => {
+    if (!screen) setName(null);
+  }, [screen]);
 
   const [roomName, setRoomName] = useState('The Afterhours');
 
@@ -1035,7 +1039,17 @@ useEffect(() => {
 
 
 
+async function syncRoomName(name: string) {
+  if (!activeCode.current) return;
+  const user = { ...identityRef.current, name };
+  identityRef.current = user;
+  setIdentity(user);
+  rememberIdentity(user);
+  await request('room:rename', { name });
+}
+
 async function updateAccountName(name: string) {
+  const codeAtSave = activeCode.current;
   const cleanName = name.trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!cleanName) {
     throw new Error("Name can't be empty.");
@@ -1078,6 +1092,13 @@ async function updateAccountName(name: string) {
       : current,
   );
 
+  if (codeAtSave === activeCode.current) {
+    try {
+      await syncRoomName(result.user.displayName ?? cleanName);
+    } catch {
+      throw new Error('Account name saved. Reconnect to update your name in People.');
+    }
+  }
   notify('Your account name has been updated.');
 }
 
@@ -1105,6 +1126,8 @@ async function updateAccountName(name: string) {
       {room ? (
 
         <WatchRoom
+          onAuth={setAuthMode}
+          authOpen={!!authMode}
 
           room={room}
 
@@ -1354,17 +1377,21 @@ async function updateAccountName(name: string) {
 
 
 
-      {authOpen && !room && (
+      {authMode && (
 
         <AuthScreen
 
+          initialMode={authMode}
           onClose={closeAuth}
 
             onAuthenticated={(user) => {
 
               setAuthUser(user);
+              if (user.displayName) {
+                void syncRoomName(user.displayName).catch(() => notify('Reconnect to update your name in People.'));
+              }
 
-              setAuthOpen(false);
+              setAuthMode(null);
 
               notify(`Welcome, ${user.displayName || user.email}`);
 

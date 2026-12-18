@@ -6,7 +6,7 @@ import { getSession } from '../auth/services/sessions.js';
 import { isAllowedAuthOrigin } from '../auth/origin.js';
 import { analyzeImage, referencesEarlierUpload } from './vision.js';
 import { normalizeHistory, isRelevantImageContext, selectRelevantImageSequences } from './memory.js';
-import { brandAnswer, chatWithInflix } from './chat.js';
+import { chatWithInflix } from './chat.js';
 import {
   shouldResearchEntertainment,
   searchEntertainmentResearch,
@@ -381,8 +381,6 @@ async function handleTurn(req, res) {
           newImage: true,
         });
         answer = analysis.answer;
-      } else if (brandAnswer(cleanQuestion)) {
-        answer = brandAnswer(cleanQuestion);
       } else {
         const relevantImageSequences = selectRelevantImageSequences(
           cleanQuestion,
@@ -404,7 +402,8 @@ async function handleTurn(req, res) {
           : [];
         sources = normalizeAiSources(researchResults);
 
-        answer = await chatWithInflix({
+        const respond = req.aiChatWithInflix || chatWithInflix;
+        answer = await respond({
           question: cleanQuestion,
           history,
           images,
