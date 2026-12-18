@@ -20,6 +20,6 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[INFLIX AI ATTACHMENT API setup]', error);
-    return res.status(503).json({ error: 'INFLIX AI images are temporarily unavailable.' });
+    return res.status(503).json({ error: 'IZO images are temporarily unavailable.' });
   }
 }

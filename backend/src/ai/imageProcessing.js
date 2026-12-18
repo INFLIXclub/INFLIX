@@ -14,6 +14,7 @@ const MIME_FORMATS = new Map([
 function imageError(message, status = 400) {
   const error = new Error(message);
   error.status = status;
+  error.invalidImage = true;
   return error;
 }
 

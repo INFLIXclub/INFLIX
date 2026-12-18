@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "INFLIX",
+  "name": "INFLIX - Social Entertainment",
   "short_name": "INFLIX",
-  "description": "Watch, listen, and hang out together.",
+  "description": "Discover entertainment, connect with people, enjoy shared experiences and explore IZO, the AI companion built into INFLIX.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

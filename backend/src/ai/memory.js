@@ -32,6 +32,47 @@ export function normalizeHistory(value) {
   return selected;
 }
 
+// Only operate on the already visibility-filtered session. Never write this
+// selection back to storage. Preserve complete turns, including long last replies.
+export function selectChatHistory(history, question) {
+  const messages = normalizeHistory(history);
+  const turns = [];
+  for (const message of messages) {
+    if (message.role === 'user' || !turns.length) turns.push([]);
+    turns.at(-1).push(message);
+  }
+  // Leave extra room for explicit recall and detailed follow-ups.
+  const budget = /\b(earlier|previous|remember|recap|compare|continue|summary|summarize|again|before)\b/i.test(question)
+    ? 3000 : 2000;
+  const terms = contextTerms(question);
+  const ranked = turns.map((turn, index) => {
+    const text = turn.map(item => item.content).join(' ');
+    const cost = Math.ceil(Buffer.byteLength(text) / 4) + 5 * turn.length;
+    const words = contextTerms(text);
+    let score = 0;
+    for (const term of terms) if (words.has(term)) score++;
+    if (/\b(my name|i (?:prefer|love|like|hate|watched)|remember|no spoilers)\b/i.test(turn[0].content)) score++;
+    return { index, cost, score };
+  });
+  if (ranked.reduce((sum, turn) => sum + turn.cost, 0) <= budget) return messages;
+
+  const selected = new Set();
+  let remaining = budget;
+  function take({ index, cost }) {
+    if (selected.has(index) || (selected.size && cost > remaining)) return;
+    remaining -= cost;
+    selected.add(index);
+  }
+  const newest = ranked.slice().reverse();
+  for (const turn of newest) {
+    if (selected.size && remaining - turn.cost < budget * 0.3) break;
+    take(turn);
+  }
+  for (const turn of newest.filter(item => item.score).sort((a, b) => b.score - a.score)) take(turn);
+  for (const turn of newest) take(turn);
+  return turns.filter((_, index) => selected.has(index)).flat();
+}
+
 function imageDataUrl(image) {
   if (!image || !Buffer.isBuffer(image.buffer) || !image.buffer.length) return null;
   const mimeType = ['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)
@@ -95,7 +136,7 @@ export function isRelevantImageContext(question, imageContext, { directFollowUp 
 
   if (
     directFollowUp &&
-    /\b(this|that|it|he|him|his|she|her|they|them|character|scene|picture|image|photo|screenshot)\b/i.test(questionText)
+    /\b(this|that|it|he|him|his|she|her|they|them|character|scene|picture|image|photo|screenshot|guess|movie|film)\b/i.test(questionText)
   ) {
     return true;
   }

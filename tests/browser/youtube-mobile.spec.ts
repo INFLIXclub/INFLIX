@@ -98,11 +98,11 @@ async function mobileYouTube(page: Page, blocked = false, startupMs = 4500) {
 async function hostRoom(page: Page) {
   await mobileYouTube(page, false, 100);
   await page.goto(process.env.inflix_URL || '/');
-  await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
   await page.getByLabel('Your name').fill('Host');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
-  await page.getByRole('button', { name: 'Choose something to watch' }).click();
+  await page.getByRole('button', { name: 'Dive IN' }).click();
   await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.getByLabel('Give it a title').fill('Mobile sync regression');
   await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -161,6 +161,7 @@ await expect
     await phone.waitForTimeout(4000);
     expect((await read(phone)).plays).toBe(1);
     expect((await read(phone)).seeks).toBeLessThanOrEqual(2);
+    await page.locator('.player-screen').hover();
     await page.getByRole('button', { name: 'Pause for everyone', exact: true }).click();
     await expect.poll(async () => (await read(phone)).state).toBe(2);
   } finally {
@@ -200,7 +201,9 @@ test('blocked phone waits for a tap then joins the current timeline without rest
       .poll(async () => (await read(phone)).state, { timeout: 8000 })
       .toBe(1);
 
-    console.log('PHONE DIAGNOSTIC:', JSON.stringify(await read(phone)));
+    await expect
+      .poll(async () => Math.abs((await shownTime(page)) - (await shownTime(phone))))
+      .toBeLessThanOrEqual(1);
 
     expect((await read(phone)).plays).toBe(3);
     await expect(phone.locator('.autoplay-prompt')).toHaveCount(0);

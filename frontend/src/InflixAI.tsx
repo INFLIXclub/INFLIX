@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { Plus, Send, Sparkles, X } from 'lucide-react';
 import './InflixAI.css';
 import type { Identity } from './types';
-import { socket } from './lib';
+import { generateUUID, socket } from './lib';
 
 type InflixAIProps = {
   open: boolean;
@@ -17,6 +17,10 @@ type InflixAIProps = {
 };
 
 type Message = {
+  requestId?: string;
+  retryFile?: File;
+  failure?: string;
+  retryAt?: number;
   id?: string;
   role: 'user' | 'assistant';
   mode?: 'private' | 'shared';
@@ -201,7 +205,28 @@ function isVisualAnalysis(value: unknown): value is VisualAnalysis {
     ));
 }
 
-export default function InflixAI({
+function RetryButton({ retryAt = 0, disabled, retry }: {
+  retryAt?: number; disabled: boolean; retry: () => void;
+}) {
+  const [waiting, setWaiting] = useState(() => retryAt > Date.now());
+  useEffect(() => {
+    const delay = retryAt - Date.now();
+    setWaiting(delay > 0);
+    if (delay <= 0) return;
+    const timer = window.setTimeout(() => setWaiting(false), delay);
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
+  return <button type="button" disabled={disabled || waiting} onClick={retry}>
+    {waiting ? 'Waiting for capacity' : 'Retry'}
+  </button>;
+}
+
+export default function InflixAI(props: InflixAIProps) {
+  // Never reuse a previous participant's outbox or cached attachments.
+  return <IzoConversation key={JSON.stringify([props.roomCode, props.identity.id])} {...props} />;
+}
+
+function IzoConversation({
   open,
   onClose,
   initialImage = null,
@@ -225,7 +250,8 @@ export default function InflixAI({
   const privateMessages = useRef<Message[]>([]);
   const sharedVersion = useRef(-1);
   const privateVersion = useRef(-1);
-  const sessionRoomCode = useRef(roomCode);
+  const scheduleRecovery = useRef<(() => void) | null>(null);
+  const active = useRef<{ controller: AbortController; requestId: string } | null>(null);
   const pendingSharedMessages = useRef<Message[]>([]);
   const pendingPrivateMessages = useRef<Message[]>([]);
   const shouldAutoScroll = useRef(true);
@@ -305,72 +331,96 @@ export default function InflixAI({
     return () => cancelAnimationFrame(frame);
   }, [messages, loading, phase]);
 
-  useEffect(() => {
-    if (sessionRoomCode.current !== roomCode) {
-      sessionRoomCode.current = roomCode;
-      sharedVersion.current = -1;
-      privateVersion.current = -1;
-      pendingSharedMessages.current = [];
-      pendingPrivateMessages.current = [];
-      privateMessages.current = [];
+  const mode = sharedMode ? 'shared' : 'private';
+  const outbox = sharedMode ? pendingSharedMessages : pendingPrivateMessages;
+  const sessionIds = useRef<Record<string, string>>({});
+  const applySession = (session: { id?: string; mode?: string; roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => {
+    if (session.mode && session.mode !== mode) return;
+    if (session.roomCode && session.roomCode !== roomCode) return;
+    if (sharedMode && typeof session.version === 'number' && session.version < sharedVersion.current) return;
+    if (!sharedMode && typeof session.version === 'number' && session.version < privateVersion.current) return;
+    if (sharedMode && typeof session.version === 'number') sharedVersion.current = session.version;
+    if (!sharedMode && typeof session.version === 'number') privateVersion.current = session.version;
+    if (!Array.isArray(session.messages)) return;
+    if (session.id) sessionIds.current[mode] = session.id;
+    const next: Message[] = session.messages.flatMap((item) => {
+      if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
+      const rawAttachment = Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string'
+        ? item.attachmentIds[0]
+        : undefined;
+      const attachmentId = rawAttachment;
+      const cachedUrl = attachmentId ? attachmentUrls.current.get(`${mode}:${attachmentId}`) : undefined;
+      const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
+      const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
+      return [{
+        requestId: typeof item.requestId === 'string' ? item.requestId : undefined,
+        id: typeof item.id === 'string' ? item.id : undefined,
+        role: item.role,
+        mode,
+        text: item.content,
+        ...(attachmentId ? { attachmentId } : {}),
+        ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
+        ...(analysis ? { analysis } : {}),
+        ...(sources.length ? { sources } : {}),
+        ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
+        ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
+        ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
+      }];
+    });
+
+    // An echoed question alone is not a completed turn. Both stores append pairs.
+    const delivered = new Set(next.filter((item, i) => {
+      const reply = next[i + 1];
+      return item.requestId && item.role === 'user' && item.authorParticipantId === identity.id &&
+        reply?.role === 'assistant' && reply.text.trim() &&
+        (!reply.requestId || reply.requestId === item.requestId) &&
+        (!reply.authorParticipantId || reply.authorParticipantId === identity.id);
+    }).map(item => item.requestId));
+    outbox.current = outbox.current.filter(item => !delivered.has(item.requestId));
+    // A session refresh can acknowledge the turn before the original POST settles.
+    if (active.current && delivered.has(active.current.requestId)) {
+      // The POST can still be flushing when the socket wins. Let it finish
+      // under its existing deadline and ignore the late result below.
+      active.current = null;
+      setLoading(false);
     }
+    // Show a partial echo only once, retaining the local retry controls.
+    const pendingIds = new Set(outbox.current.map(item => item.requestId));
+    const merged = [...next.filter(item => !(item.role === 'user' && item.requestId &&
+      item.authorParticipantId === identity.id && pendingIds.has(item.requestId))), ...outbox.current];
+    if (!sharedMode) privateMessages.current = merged;
+    setMessages(current => current.length === merged.length && current.every((item, index) =>
+      item === merged[index] || (item.id && item.id === merged[index].id &&
+        item.imageUrl === merged[index].imageUrl)) ? current : merged);
+    void hydrateMessageImages(merged, mode);
+  };
+
+  useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    const mode = sharedMode ? 'shared' : 'private';
-    const applySession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => {
-      if (session.roomCode && session.roomCode !== roomCode) return;
-      if (sharedMode && typeof session.version === 'number' && session.version < sharedVersion.current) return;
-      if (!sharedMode && typeof session.version === 'number' && session.version < privateVersion.current) return;
-      if (sharedMode && typeof session.version === 'number') sharedVersion.current = session.version;
-      if (!sharedMode && typeof session.version === 'number') privateVersion.current = session.version;
-      if (!Array.isArray(session.messages)) return;
-      const next: Message[] = session.messages.flatMap((item) => {
-        if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
-        const rawAttachment = Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string'
-          ? item.attachmentIds[0]
-          : undefined;
-        const attachmentId = rawAttachment;
-        const cachedUrl = attachmentId ? attachmentUrls.current.get(`${mode}:${attachmentId}`) : undefined;
-        const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
-        const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
-        return [{
-          id: typeof item.id === 'string' ? item.id : undefined,
-          role: item.role,
-          mode,
-          text: item.content,
-          ...(attachmentId ? { attachmentId } : {}),
-          ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
-          ...(analysis ? { analysis } : {}),
-          ...(sources.length ? { sources } : {}),
-          ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
-          ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
-          ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
-        }];
-      });
-
-      if (!sharedMode) {
-        const pending = pendingPrivateMessages.current.filter((message) =>
-          !next.some((saved) => saved.role === 'user' && saved.text === message.text && saved.authorParticipantId === message.authorParticipantId),
-        );
-        pendingPrivateMessages.current = pending;
-        const merged = [...next, ...pending];
-        privateMessages.current = merged;
-        const signature = (items: Message[]) => JSON.stringify(items.map(({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources }) => ({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources })));
-        setMessages((current) => signature(current) === signature(merged) ? current : merged);
-        void hydrateMessageImages(merged, 'private');
-        return;
-      }
-
-      const pending = pendingSharedMessages.current.filter((message) =>
-        !next.some((saved) => saved.role === 'user' && saved.text === message.text && saved.authorParticipantId === message.authorParticipantId),
-      );
-      pendingSharedMessages.current = pending;
-      const merged = [...next, ...pending];
-      const signature = (items: Message[]) => JSON.stringify(items.map(({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources }) => ({ id, role, text, imageUrl, attachmentId, authorParticipantId, createdAt, sources })));
-      setMessages((current) => signature(current) === signature(merged) ? current : merged);
-      void hydrateMessageImages(merged, 'shared');
+    let refreshing = false;
+    let poll: number | undefined;
+    let revision = '';
+    let idle = 0;
+    let errors = 0;
+    let recoveryUntil = 0;
+    const visible = () => !document.hidden && navigator.onLine !== false;
+    const schedule = () => {
+      window.clearTimeout(poll);
+      if (cancelled || !visible() || refreshing) return;
+      // Vercel functions have no socket broadcaster. Keep a bounded Shared
+      // refresh even when the room socket is connected.
+      const recovering = active.current || Date.now() < recoveryUntil;
+      const interval = errors ? Math.min(60_000, 3000 * 2 ** errors)
+        : recovering ? 2500
+        : sharedMode ? Math.min(15_000, 3000 + idle * 2000) : 60_000;
+      poll = window.setTimeout(() => void refreshSession(), interval);
     };
-
+    scheduleRecovery.current = () => {
+      recoveryUntil = Date.now() + 12_000;
+      schedule();
+    };
+    const controller = new AbortController();
     const receiveSession = (session: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> }) => applySession(session);
     if (sharedMode) {
       socket.on('ai:session', receiveSession);
@@ -378,10 +428,22 @@ export default function InflixAI({
     }
 
     const refreshSession = async (initial = false) => {
+      if (refreshing || cancelled || !visible()) {
+        if (initial && sharedMode) setSharedLoading(false);
+        return;
+      }
+      window.clearTimeout(poll);
+      refreshing = true;
+      const refresh = new AbortController();
+      const stop = () => refresh.abort();
+      controller.signal.addEventListener('abort', stop);
+      const timer = window.setTimeout(stop, 10_000);
       try {
         const response = await fetch(`/api/ai/session?mode=${mode}`, {
+          signal: refresh.signal,
           credentials: 'same-origin',
           headers: {
+            ...(revision ? { 'X-IZO-Revision': revision } : {}),
             'X-INFLIX-Room-Code': roomCode,
             'X-INFLIX-Participant-Id': identity.id,
             'X-INFLIX-Participant-Token': identity.token,
@@ -389,26 +451,52 @@ export default function InflixAI({
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || `Could not load the ${mode} conversation.`);
-        if (!cancelled) applySession(data.session);
+        if (cancelled) return;
+        errors = 0;
+        if (data.unchanged) {
+          idle++;
+        } else {
+          idle = 0;
+          revision = data.revision || '';
+          applySession(data.session);
+        }
+        if (!active.current && !outbox.current.length) recoveryUntil = 0;
       } catch (error) {
-        if (!cancelled && initial) window.alert(error instanceof Error ? error.message : `Could not load the ${mode} conversation.`);
+        errors++;
+        if (!cancelled && initial) {
+          setModeToast(refresh.signal.aborted ? 'Session refresh timed out. Reconnecting…'
+            : error instanceof Error ? error.message : 'Could not load the conversation.');
+          if (modeToastTimer.current) clearTimeout(modeToastTimer.current);
+          modeToastTimer.current = setTimeout(() => setModeToast(''), 4000);
+        }
       } finally {
+        window.clearTimeout(timer);
+        controller.signal.removeEventListener('abort', stop);
+        refreshing = false;
+        schedule();
         if (!cancelled && initial && sharedMode) setSharedLoading(false);
       }
     };
 
+    const resume = () => {
+      window.clearTimeout(poll);
+      if (visible()) void refreshSession();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', resume);
+    socket.on('connect', resume);
     void refreshSession(true);
-
-    // Poll both modes so a reconnect or a lost response can recover the
-    // authoritative transcript. Room AI also receives live socket updates.
-    const poll = window.setInterval(
-      () => { void refreshSession(false); },
-      sharedMode ? 2000 : 5000,
-    );
 
     return () => {
       cancelled = true;
-      if (poll !== null) window.clearInterval(poll);
+      scheduleRecovery.current = null;
+      controller.abort();
+      window.clearTimeout(poll);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', resume);
+      socket.off('connect', resume);
       if (sharedMode) socket.off('ai:session', receiveSession);
     };
   }, [open, sharedMode, roomCode, identity.id, identity.token]);
@@ -555,6 +643,8 @@ useEffect(() => {
 
   useEffect(() => () => {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    active.current?.controller.abort();
+    active.current = null;
     sentImageUrls.current.forEach((url) => URL.revokeObjectURL(url));
     attachmentUrls.current.forEach((url) => URL.revokeObjectURL(url));
     attachmentUrls.current.clear();
@@ -598,19 +688,13 @@ if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
   };
 
 
-const submit = async (questionOverride?: string) => {
-  if (loading || sharedLoading) return;
-
-  // Keep existing image follow-up support.
-  // Remove the image using the sidebar X button to switch to normal chat.
-  // Only analyze an image when the user attaches it to this message. Previous image context
-  // remains in the conversation transcript; never resend the old file for ordinary chat.
-  const requestImage = image;
-  const question = typeof questionOverride === 'string'
+const submit = async (questionOverride?: string, retry?: Message) => {
+  if (active.current || loading || sharedLoading) return;
+  if (retry && (retry.mode !== mode || !outbox.current.includes(retry))) return;
+  const requestImage = retry ? retry.retryFile : image;
+  const question = retry?.text ?? (typeof questionOverride === 'string'
     ? questionOverride.trim()
-    : prompt.trim() || (
-      image ? 'What can you tell me about this image?' : ''
-    );
+    : prompt.trim() || (image ? 'What can you tell me about this image?' : ''));
 
   if (!question) return;
 
@@ -619,39 +703,38 @@ const submit = async (questionOverride?: string) => {
     return;
   }
 
-  const sentImageUrl = image
-    ? (objectUrl.current || URL.createObjectURL(image))
-    : undefined;
-
-  if (sentImageUrl) {
-    sentImageUrls.current.push(sentImageUrl);
-  }
+  const priorVersion = (sharedMode ? sharedVersion : privateVersion).current;
+  const priorSession = sessionIds.current[mode];
+  const requestId = retry?.requestId ?? generateUUID();
+  const sentImageUrl = retry ? retry.imageUrl : image
+    ? (objectUrl.current || URL.createObjectURL(image)) : undefined;
+  if (!retry && sentImageUrl) sentImageUrls.current.push(sentImageUrl);
 
   shouldAutoScroll.current = true;
   const optimisticMessage: Message = {
-    role: 'user',
-    mode: sharedMode ? 'shared' : 'private',
-    text: question,
-    ...(sentImageUrl ? { imageUrl: sentImageUrl } : {}),
-    authorName: identity.name,
-    authorParticipantId: identity.id,
-    createdAt: Date.now(),
+    requestId, role: 'user', mode, text: question, imageUrl: sentImageUrl,
+    retryFile: requestImage ?? undefined, authorName: identity.name,
+    authorParticipantId: identity.id, createdAt: retry?.createdAt ?? Date.now(),
   };
-  if (sharedMode) pendingSharedMessages.current = [...pendingSharedMessages.current, optimisticMessage];
-  else pendingPrivateMessages.current = [...pendingPrivateMessages.current, optimisticMessage];
-  setMessages((current) => [...current, optimisticMessage]);
-
-  setPrompt('');
-
-  if (image) {
-    setImage(null);
-    objectUrl.current = null;
-
-    if (fileInput.current) {
-      fileInput.current.value = '';
+  const enqueue = (items: Message[]) => retry
+    ? items.map(item => item === retry ? optimisticMessage : item)
+    : [...items, optimisticMessage];
+  outbox.current = enqueue(outbox.current);
+  setMessages(enqueue);
+  if (!retry) {
+    setPrompt('');
+    if (image) {
+      setImage(null);
+      objectUrl.current = null;
+      if (fileInput.current) fileInput.current.value = '';
     }
   }
 
+  const controller = new AbortController();
+  active.current = { controller, requestId };
+  scheduleRecovery.current?.();
+  let retryAt: number | undefined;
+  const deadline = window.setTimeout(() => controller.abort(), requestImage ? 120_000 : 60_000);
   setLoading(true);
 
   try {
@@ -661,11 +744,13 @@ const submit = async (questionOverride?: string) => {
       formData.append('image', requestImage);
     }
 
+    formData.append('requestId', requestId);
     formData.append('question', question);
     formData.append('mode', sharedMode ? 'shared' : 'private');
 
     const response = await fetch('/api/ai/respond', {
       method: 'POST',
+      signal: controller.signal,
       credentials: 'same-origin',
       headers: {
         'X-INFLIX-Room-Code': roomCode,
@@ -679,94 +764,62 @@ const submit = async (questionOverride?: string) => {
       answer?: string;
       analysis?: unknown;
       error?: string;
-      session?: { roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> };
+      session?: { id?: string; mode?: string; roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> };
     } = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      const seconds = Number(response.headers.get('Retry-After'));
+      if (response.status === 429 && seconds > 0 && seconds <= 86400) retryAt = Date.now() + seconds * 1000;
       throw new Error(
-        data.error || 'INFLIX AI could not process your message.'
+        data.error || (response.status === 413 ? 'Choose a smaller image and send it again.'
+          : 'IZO could not process your message. Please retry in a moment.')
       );
     }
 
-    if (data.session?.messages) {
-      const responseMode = sharedMode ? 'shared' : 'private';
-      if (typeof data.session.version === 'number') {
-        if (sharedMode) sharedVersion.current = Math.max(sharedVersion.current, data.session.version);
-        else privateVersion.current = Math.max(privateVersion.current, data.session.version);
-      }
-      const savedMessages = data.session.messages.flatMap((item): Message[] => {
-        if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return [];
-        const rawAttachment = Array.isArray(item.attachmentIds) && typeof item.attachmentIds[0] === 'string'
-          ? item.attachmentIds[0]
-          : undefined;
-        const attachmentId = rawAttachment;
-        const cachedUrl = attachmentId ? attachmentUrls.current.get(`${responseMode}:${attachmentId}`) : undefined;
-        const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
-        const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
-        return [{
-          id: typeof item.id === 'string' ? item.id : undefined,
-          role: item.role,
-          mode: responseMode,
-          text: item.content,
-          ...(attachmentId ? { attachmentId } : {}),
-          ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
-          ...(analysis ? { analysis } : {}),
-          ...(sources.length ? { sources } : {}),
-          ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
-          ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
-          ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
-        }];
-      });
-
-      if (sharedMode) pendingSharedMessages.current = [];
-      else {
-        pendingPrivateMessages.current = [];
-        privateMessages.current = savedMessages;
-      }
-
-      setMessages(savedMessages);
-      void hydrateMessageImages(savedMessages, responseMode);
-      return;
+    if (active.current?.controller !== controller) return;
+    if (!Array.isArray(data.session?.messages)) throw new Error('IZO returned an incomplete response.');
+    // Older room servers omit requestId. Only the direct POST can establish
+    // causality in that protocol. Never match a poll by question or position.
+    const saved = data.session;
+    const rows = data.session.messages;
+    const user = rows.at(-2);
+    const reply = rows.at(-1);
+    if (saved.mode === mode && saved.roomCode === roomCode && saved.id &&
+        (!priorSession || priorSession === saved.id) &&
+        typeof saved.version === 'number' && saved.version > priorVersion &&
+        user?.role === 'user' && reply?.role === 'assistant' &&
+        !user.requestId && !reply.requestId && user.id && reply.id && user.id !== reply.id &&
+        user.sequence === saved.version - 1 && reply.sequence === saved.version &&
+        user.authorParticipantId === identity.id && reply.authorParticipantId === identity.id &&
+        user.content === question && data.answer?.trim() && reply.content === data.answer &&
+        Boolean(requestImage) === Boolean(Array.isArray(user.attachmentIds) && user.attachmentIds.length)) {
+      user.requestId = requestId;
     }
-
-    const responseAnalysis = isVisualAnalysis(data.analysis)
-      ? data.analysis
-      : undefined;
-
-    setMessages((current) => [
-      ...current,
-      {
-        role: 'assistant',
-        text: data.answer || responseAnalysis?.answer || 'I could not generate a response. Please try again.',
-        ...(responseAnalysis ? { analysis: responseAnalysis } : {}),
-      },
-    ]);
+    applySession(saved);
+    if (outbox.current.includes(optimisticMessage)) {
+      scheduleRecovery.current?.();
+      throw new Error('IZO could not verify a saved reply. Check the conversation, then retry this message.');
+    }
   } catch (error) {
-    if (sharedMode) {
-      pendingSharedMessages.current = pendingSharedMessages.current.filter((message) => message !== optimisticMessage);
-      setMessages((current) => [...current, {
-        role: 'assistant',
-        mode: 'shared',
-        text: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
-      }]);
-      return;
-    }
-    pendingPrivateMessages.current = pendingPrivateMessages.current.filter((message) => message !== optimisticMessage);
-    setMessages((current) => [
-      ...current,
-      {
-        role: 'assistant',
-        mode: 'private',
-        text: error instanceof Error
-          ? error.message
-          : 'Something went wrong. Please try again.',
-      },
-    ]);
+    // A poll or socket update may already have confirmed this turn.
+    if (active.current?.controller !== controller || !outbox.current.includes(optimisticMessage)) return;
+    scheduleRecovery.current?.();
+    const failure = controller.signal.aborted
+      ? 'The reply is taking longer than expected. It may still arrive.'
+      : error instanceof TypeError ? 'Connection interrupted. Check your network and retry this message.'
+      : error instanceof Error ? error.message : 'IZO could not send this message. Please retry.';
+    const failed = { ...optimisticMessage, failure, retryAt };
+    const markFailed = (items: Message[]) => items.map(item => item === optimisticMessage ? failed : item);
+    outbox.current = markFailed(outbox.current);
+    setMessages(markFailed);
   } finally {
-    setLoading(false);
+    window.clearTimeout(deadline);
+    if (active.current?.controller === controller) {
+      active.current = null;
+      setLoading(false);
+    }
   }
 };
-
 
 const switchAiMode = () => {
   if (loading) return;
@@ -781,7 +834,7 @@ const switchAiMode = () => {
     privateMessages.current = messages;
     sharedVersion.current = -1;
     setSharedMode(true);
-    setMessages([]);
+    setMessages(pendingSharedMessages.current);
     if (image) removeImage();
   }
 
@@ -833,20 +886,28 @@ const switchAiMode = () => {
   );
 
   const renderReport = (analysis: VisualAnalysis) => {
+    const uncertain = analysis.confidence === 'uncertain';
+    const hasDetails = analysis.visibleText.length || analysis.facts.length ||
+      analysis.metadata?.length || analysis.identities.length || analysis.sources.length;
+    if (!hasDetails && !analysis.suggestedQuestions?.length && !uncertain) return null;
+    const suggestions = analysis.suggestedQuestions?.length ? analysis.suggestedQuestions : [
+      { label: 'Look closer', question: 'Which details in this image are the strongest clues?', type: 'normal' },
+      { label: 'Try a match', question: 'Give your best tentative match for this image and explain the evidence.', type: 'normal' },
+    ];
     const validSources = analysis.sources.filter((item) =>
       typeof item.url === 'string' && /^https?:\/\//i.test(item.url),
     );
-    const searchQuery = encodeURIComponent([analysis.title, analysis.source].filter(Boolean).join(' '));
+    const searchQuery = encodeURIComponent((uncertain ? analysis.objects.slice(0, 4) : [analysis.title, analysis.source]).filter(Boolean).join(' '));
 
     return (
       <section className="inflix-ai-report" aria-label="Visual intelligence report">
-        <div className="inflix-ai-report-primary">
+        {!uncertain && <div className="inflix-ai-report-primary">
           <span className="inflix-ai-report-eyebrow">VISUAL ANALYSIS</span>
           <div className="inflix-ai-report-title">{analysis.title || 'Visual analysis'}</div>
           <div className="inflix-ai-report-meta">
             {[analysis.category, analysis.source].filter(Boolean).join(' · ') || 'Image analysis'}
           </div>
-        </div>
+        </div>}
 
         {analysis.metadata && analysis.metadata.length > 0 && (
           <div className="inflix-ai-report-section">
@@ -916,8 +977,8 @@ const switchAiMode = () => {
         )}
 
 
-        <div className="inflix-ai-report-section inflix-ai-report-references">
-          <strong>REFERENCES</strong>
+        {(validSources.length > 0 || searchQuery) && <div className="inflix-ai-report-section inflix-ai-report-references">
+          <strong>{validSources.length ? 'REFERENCES' : 'SEARCH'}</strong>
           {validSources.length > 0 ? validSources.map((item, index) => (
             <a className="inflix-ai-report-source" href={item.url} target="_blank" rel="noopener noreferrer" key={`${item.url}-${index}`}>
               <span className="inflix-ai-report-source-copy">
@@ -926,21 +987,21 @@ const switchAiMode = () => {
               </span>
               <span className="inflix-ai-report-source-arrow" aria-hidden="true">⤴</span>
             </a>
-          )) : <span className="inflix-ai-report-no-sources">No external references available.</span>}
+          )) : null}
           {searchQuery && (
             <a className="inflix-ai-report-source" href={`https://www.google.com/search?q=${searchQuery}`} target="_blank" rel="noopener noreferrer">
               Search the web for this subject ⤴
             </a>
           )}
-        </div>
+        </div>}
 
-        {analysis.suggestedQuestions && analysis.suggestedQuestions.length > 0 && (
+        {suggestions.length > 0 && (
           <div className="inflix-ai-report-section">
             <div className="inflix-ai-report-explore-heading">
               <strong>EXPLORE FURTHER</strong>
             </div>
             <div className="inflix-ai-report-question-list">
-              {analysis.suggestedQuestions.slice(0, 3).map((item, index) => (
+              {suggestions.slice(0, 3).map((item, index) => (
                 <button
                   className={`inflix-ai-report-question${item.type === 'spoiler' ? ' is-spoiler' : ''}`}
                   type="button"
@@ -982,7 +1043,7 @@ const switchAiMode = () => {
       onTransitionEnd={finishClose}
       role="dialog"
       aria-modal="true"
-      aria-label="INFLIX AI"
+      aria-label="IZO"
     >
 
 
@@ -996,8 +1057,8 @@ const switchAiMode = () => {
         type="button"
         className={`inflix-ai-close ${phase === 'open' ? 'is-active' : ''}`}
         onClick={requestClose}
-        aria-label="Close INFLIX AI"
-        title="Close INFLIX AI"
+        aria-label="Close IZO"
+        title="Close IZO"
       >
         <span className="inflix-ai-trigger-glyph" aria-hidden="true">
           <Sparkles size={23} strokeWidth={1.9} />
@@ -1005,7 +1066,7 @@ const switchAiMode = () => {
         </span>
       </button>
 
-      <div><strong>INFLIX AI</strong></div>
+      <div><strong>IZO</strong></div>
     </div>
 
     <div className="inflix-ai-header-actions">
@@ -1064,8 +1125,15 @@ const switchAiMode = () => {
                     {message.imageUrl && (
                       <img className="inflix-ai-sent-image" src={message.imageUrl} alt="Image you sent" />
                     )}
-                    <div className={`inflix-ai-user-message ${message.text.length <= (isMobile ? 28 : 48) && !message.text.includes('\n') ? 'is-single-line' : 'is-multiline'}`}>
+                    <div className={`inflix-ai-user-message ${!message.failure && message.text.length <= (isMobile ? 28 : 48) && !message.text.includes('\n') ? 'is-single-line' : 'is-multiline'}`}>
                       <FormattedMessage text={message.text} />
+                      {message.failure && (
+                        <div className="izo-send-failure" role="alert">
+                          {message.failure}
+                          <RetryButton retryAt={message.retryAt} disabled={loading || sharedLoading}
+                            retry={() => void submit(undefined, message)} />
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1077,7 +1145,7 @@ const switchAiMode = () => {
                 )
               ))}
 
-              {loading && <div className="inflix-ai-assistant-message">INFLIX AI is thinking...</div>}
+              {loading && <div className="inflix-ai-assistant-message">IZO is thinking...</div>}
               <div ref={messagesEndRef} aria-hidden="true" />
             </div>
 
@@ -1104,8 +1172,8 @@ const switchAiMode = () => {
                 </button>
                 <textarea
                   ref={promptInput}
-                  aria-label="Ask INFLIX AI"
-                  placeholder={sharedMode ? 'Ask everyone in this room…' : 'Ask INFLIX AI anything…'}
+                  aria-label="Ask IZO"
+                  placeholder={sharedMode ? 'Ask everyone in this room…' : 'Ask IZO anything…'}
                   value={prompt}
                   onChange={(event) => setPrompt(event.target.value)}
                   onKeyDown={(event) => {

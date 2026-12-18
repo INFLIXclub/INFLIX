@@ -1120,9 +1120,10 @@
 }
 .autoplay-prompt {
   position: absolute;
-  bottom: calc(20 * var(--u));
+  /* Pointer movement wakes the control strip before the click lands. */
+  bottom: min(50%, calc(var(--bar-h) + 30 * var(--u)));
   left: 50%;
-  z-index: 3;
+  z-index: 7;
   height: calc(38 * var(--u));
   padding: 0 calc(18 * var(--u));
   display: inline-flex;

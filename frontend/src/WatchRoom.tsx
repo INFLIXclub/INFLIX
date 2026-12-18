@@ -11,6 +11,7 @@ import {
   ListPlus,
   LoaderCircle,
   LogOut,
+  PhoneOff,
   MessageCircle,
   Mic,
   MicOff,
@@ -1265,6 +1266,12 @@ async function handleAccountLogout() {
           >
             {speakers ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
+          {call.inCall && (
+            <button className="dock-icon" onClick={call.leave} disabled={call.busy}
+              aria-label="Leave call" title="Leave call">
+              <PhoneOff size={18} />
+            </button>
+          )}
         </div>
       </nav>
       {!fullscreen && <NoticeStack notices={notices} dismiss={dismiss} />}

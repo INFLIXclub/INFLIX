@@ -35,16 +35,16 @@ async function person(browser: Browser, name: string, url?: string) {
     await page.getByRole('button', { name: 'Let me in' }).click();
   } else {
     await page.goto(`${base}/`);
-    await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
   }
-  await expect(page.getByRole('button', { name: 'Join call', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Join with your microphone', exact: true })).toBeEnabled();
   return page;
 }
 const tile = (viewer: Page, name: string) =>
-  viewer.locator('.people-tiles .person-tile').filter({ hasText: name });
+  viewer.locator('.call-audio-anchors .person-tile').filter({ hasText: name });
 // The loudest the other person's sound gets over two seconds (the test microphone beeps).
 const loudness = (viewer: Page, name: string) =>
   tile(viewer, name)
@@ -103,8 +103,8 @@ for (const first of ['host', 'guest'] as const) {
     const guest = await person(browser, 'Bina', host.url());
     const [a, b] = first === 'host' ? [host, guest] : [guest, host];
     const [aName, bName] = first === 'host' ? ['Asha', 'Bina'] : ['Bina', 'Asha'];
-    await click(a, 'Join call');
-    await click(b, 'Join call');
+    await click(a, 'Join with your microphone');
+    await click(b, 'Join with your microphone');
     await hears(a, bName);
     await hears(b, aName);
 
@@ -151,9 +151,9 @@ for (const first of ['host', 'guest'] as const) {
     const guest = await person(browser, 'Bina', host.url());
     const [a, b] = first === 'host' ? [host, guest] : [guest, host];
     const [aName, bName] = first === 'host' ? ['Asha', 'Bina'] : ['Bina', 'Asha'];
-    await click(a, 'Join call');
+    await click(a, 'Join with your microphone');
     await click(a, 'Turn camera on');
-    await click(b, 'Join call');
+    await click(b, 'Join with your microphone');
     await click(b, 'Mute microphone');
     await sees(b, aName);
     await hears(b, aName);
@@ -161,7 +161,7 @@ for (const first of ['host', 'guest'] as const) {
 
     // Leaving and coming back starts a fresh connection.
     await click(b, 'Leave call');
-    await click(b, 'Join call');
+    await click(b, 'Join with your microphone');
     await sees(b, aName);
     await hears(b, aName);
     await hears(a, bName);

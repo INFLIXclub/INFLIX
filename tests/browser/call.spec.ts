@@ -11,17 +11,17 @@ async function person(browser: Browser, name: string, url?: string) {
     await page.getByRole('button', { name: 'Let me in' }).click();
   } else {
     await page.goto(`${base}/`);
-    await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
   }
-  await expect(page.getByRole('button', { name: 'Join call', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Join with your microphone', exact: true })).toBeEnabled();
   return page;
 }
 async function joinWithCamera(page: Page) {
-  await page.getByRole('button', { name: 'Join call', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Leave call', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Join with your microphone', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Turn camera on' }).click();
   await expect(page.getByRole('button', { name: 'Turn camera off' })).toBeVisible();
 }
@@ -44,8 +44,8 @@ test('voice is heard with the camera off', async ({ browser }) => {
   const a = await person(browser, 'Asha');
   const b = await person(browser, 'Bina', a.url());
   for (const p of [a, b]) {
-    await p.getByRole('button', { name: 'Join call', exact: true }).click();
-    await expect(p.getByRole('button', { name: 'Leave call', exact: true })).toBeVisible();
+    await p.getByRole('button', { name: 'Join with your microphone', exact: true }).click();
+    await expect(p.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
   }
   for (const [viewer, name] of [
     [a, 'Bina'],
@@ -81,8 +81,8 @@ test('calls and cameras survive the room connection dropping for everyone', asyn
   await expectCamera(a, 'Bina');
   await expectCamera(b, 'Asha');
   await fetch(process.env.inflix_DROP_URL!, { method: 'POST' });
-  for (const p of [a, b]) await expect(p.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(a.getByText('2 people in the call', { exact: true })).toBeVisible();
+  for (const p of [a, b]) await expect(p.getByRole('button', { name: /^Turn camera (on|off)$/ })).toBeEnabled();
+  await expect(a.locator('.call-audio-anchors .tile-top').filter({ hasText: /In the call|Speaking/ })).toHaveCount(2);
   await a.waitForTimeout(3000);
   await expectCamera(a, 'Bina');
   await expectCamera(b, 'Asha');
@@ -97,9 +97,9 @@ for (const how of ['closes the tab', 'leaves the room'] as const)
     const a = await person(browser, 'Asha');
     const b = await person(browser, 'Bina', a.url());
     const c = await person(browser, 'Chetan', a.url());
-    await expect(a.getByText('3 people here')).toBeVisible();
+    await expect(a.getByText('3 online')).toBeVisible();
     for (const p of [a, b, c]) await joinWithCamera(p);
-    await expect(a.getByText('3 people in the call', { exact: true })).toBeVisible();
+    await expect(a.locator('.call-audio-anchors .tile-top').filter({ hasText: /In the call|Speaking/ })).toHaveCount(3);
     await expectCamera(a, 'Bina');
     await expectCamera(b, 'Asha');
     await expectCamera(a, 'Chetan');
@@ -110,7 +110,7 @@ for (const how of ['closes the tab', 'leaves the room'] as const)
       await c.getByRole('dialog').getByRole('button', { name: 'Leave room' }).click();
     } else await c.context().close();
     // A closed tab may not get to say goodbye; the server drops it from the call after 15 seconds.
-    await expect(a.getByText('2 people in the call', { exact: true })).toBeVisible({
+    await expect(a.locator('.call-audio-anchors .tile-top').filter({ hasText: /In the call|Speaking/ })).toHaveCount(2, {
       timeout: 30_000,
     });
     // Give any delayed teardown time to happen before checking.
@@ -141,7 +141,7 @@ test('Back keeps you in the room and the call, and asks before leaving', async (
   // Pressing Back again asks again, and nothing was interrupted meanwhile.
   await b.goBack();
   await expect(b.getByRole('heading', { name: 'Heading out?' })).toBeVisible();
-  await expect(a.getByText('2 people in the call', { exact: true })).toBeVisible();
+  await expect(a.locator('.call-audio-anchors .tile-top').filter({ hasText: /In the call|Speaking/ })).toHaveCount(2);
   await expectCamera(a, 'Bina');
   await expectCamera(b, 'Asha');
   for (const p of [a, b]) await p.context().close();

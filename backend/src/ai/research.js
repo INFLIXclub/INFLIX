@@ -1,3 +1,4 @@
+import { measureResearch, metric, failureKind } from './telemetry.js';
 import { tavily } from '@tavily/core';
 
 let client;
@@ -55,13 +56,14 @@ export async function searchVisualReferences({ title, category, source, identiti
   if (!tavilyClient || !query) return [];
 
   try {
-    const response = await tavilyClient.search(query, {
+    const response = await measureResearch(() => tavilyClient.search(query, {
       searchDepth: 'advanced',
+      timeout: 8,
       maxResults: 5,
       includeAnswer: false,
       includeRawContent: false,
       safeSearch: true,
-    });
+    }));
 
     const results = Array.isArray(response.results) ? response.results : [];
     const seen = new Set();
@@ -87,7 +89,7 @@ export async function searchVisualReferences({ title, category, source, identiti
         score: typeof result.score === 'number' ? result.score : null,
       }));
   } catch (error) {
-    console.error('Tavily visual research failed:', error.message);
+    metric('research_failure', { reason: failureKind(error) });
     return [];
   }
 }
@@ -133,13 +135,14 @@ export async function searchEntertainmentResearch(question) {
   if (!tavilyClient || !query) return [];
 
   try {
-    const response = await tavilyClient.search(query, {
+    const response = await measureResearch(() => tavilyClient.search(query, {
       searchDepth: 'advanced',
+      timeout: 8,
       maxResults: 6,
       includeAnswer: false,
       includeRawContent: false,
       safeSearch: true,
-    });
+    }));
 
     const results = Array.isArray(response?.results) ? response.results : [];
     const seen = new Set();
@@ -178,7 +181,7 @@ export async function searchEntertainmentResearch(question) {
         };
       });
   } catch (error) {
-    console.error('Tavily entertainment research failed:', error.message);
+    metric('research_failure', { reason: failureKind(error) });
     return [];
   }
 }

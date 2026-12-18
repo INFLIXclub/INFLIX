@@ -38,7 +38,7 @@ export async function request<T = Record<string, never>>(
   return response as T;
 }
 
-function generateUUID(): string {
+export function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }

@@ -10,4 +10,4 @@ Allow: /
 User-agent: Claude-User
 Allow: /
 
-Sitemap: https://inflix.live/sitemap.xml
+Sitemap: https://www.inflix.live/sitemap.xml

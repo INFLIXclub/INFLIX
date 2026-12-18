@@ -74,9 +74,13 @@ export function createAiSessionStore(redis, {
     return Math.max(1, remaining);
   }
 
-  async function readSessionByKey(key) {
+  async function readSessionByKey(key, knownRevision) {
     const session = parseMetadata(await redis.get(key));
     if (!session) return null;
+    // The authenticated route has already selected the participant's session key.
+    if (knownRevision === session.id + ':' + session.version && session.schemaVersion === 3) {
+      return { unchanged: true };
+    }
     // Read legacy inline messages during migration. New writes move them to a
     // Redis List so each turn does not rewrite an ever-growing JSON document.
     const inline = Array.isArray(session.messages) ? session.messages : null;
@@ -91,8 +95,8 @@ export function createAiSessionStore(redis, {
     return session;
   }
 
-  async function getSession({ roomCode, mode, participantId }) {
-    return readSessionByKey(sessionKey(roomCode, mode, participantId));
+  async function getSession({ roomCode, mode, participantId, knownRevision }) {
+    return readSessionByKey(sessionKey(roomCode, mode, participantId), knownRevision);
   }
 
   async function getOrCreateSession({ roomCode, mode, participantId }) {
@@ -201,6 +205,7 @@ export function createAiSessionStore(redis, {
         appended.push({
           id: randomUUID(), sequence, role: input.role,
           authorParticipantId: input.authorParticipantId,
+          ...(input.requestId ? { requestId: input.requestId } : {}),
           authorName: typeof input.authorName === 'string' ? input.authorName.slice(0, 24) : '',
           content: input.content,
           attachmentIds: input.attachmentIds || [],

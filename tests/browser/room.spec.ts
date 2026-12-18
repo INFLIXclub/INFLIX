@@ -1,3 +1,4 @@
+import { currentTitle } from './currentTitle';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -29,16 +30,16 @@ async function enter(page: Page, name: string, url?: string) {
     await page.getByRole('button', { name: 'Let me in' }).click();
   } else {
     await page.goto(`${base}/`);
-    await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
   }
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Turn camera (on|off)$/ })).toBeEnabled();
 }
 async function addVideo(page: Page, title: string) {
   await page
-    .getByRole('button', { name: /Add media|Choose something to watch/ })
+    .getByRole('button', { name: /Add media|Dive IN/ })
     .first()
     .click();
   await page.getByLabel('Media link').fill('https://media.example.test/flower.mp4');
@@ -48,8 +49,8 @@ async function addVideo(page: Page, title: string) {
 }
 
 async function joinCallWithCamera(page: Page) {
-  await page.getByRole('button', { name: 'Join call', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Leave call', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Join with your microphone', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Turn camera on' }).click();
   await expect(page.getByRole('button', { name: 'Turn camera off' })).toBeVisible();
 }
@@ -96,7 +97,7 @@ test('the owner keeps the room, permissions, and the call through a real hosting
   await enter(guest.page, 'Bina', host.page.url());
 
   // Before the reconnect: the guest may add to the queue, there's a video, and a call is on.
-  await host.page.getByRole('tab', { name: /People/ }).click();
+  await host.page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
   await host.page.getByLabel('Manage Bina').click();
   await host.page.getByRole('button', { name: 'Let them add to queue' }).click();
   await expect(guest.page.getByRole('button', { name: 'Add media' })).toBeVisible();
@@ -120,13 +121,13 @@ test('the owner keeps the room, permissions, and the call through a real hosting
     );
   }
   for (const p of [host.page, guest.page])
-    await expect(p.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(p.getByRole('button', { name: /^Turn camera (on|off)$/ })).toBeEnabled();
 
   // The owner is still the owner, on both screens.
   await expect(host.page.getByRole('button', { name: 'Room settings' })).toBeVisible();
   await expect(guest.page.getByRole('button', { name: 'Room settings' })).toHaveCount(0);
   for (const p of [host.page, guest.page]) {
-    await p.getByRole('tab', { name: /People/ }).click();
+    await p.locator('.room-dock').getByRole('button', { name: /People/ }).click();
     await expect(p.locator('.participant-row').filter({ hasText: 'Asha' })).toContainText(
       'Room host',
     );
@@ -144,7 +145,7 @@ test('the owner keeps the room, permissions, and the call through a real hosting
     )
     .toBe(false);
   // And the call carried on through the reconnect.
-  await expect(host.page.getByText('2 people in the call', { exact: true })).toBeVisible();
+  await expect(host.page.locator('.call-audio-anchors .tile-top').filter({ hasText: /In the call|Speaking/ })).toHaveCount(2);
   await expectCamera(host.page, 'Bina');
   await expectCamera(guest.page, 'Asha');
   for (const who of [host, guest]) await who.page.context().close();
@@ -167,19 +168,19 @@ test('the owner stays in the room when the server is briefly busy after a reconn
   await host.waitForTimeout(20_000);
   for (const p of [host, guest]) {
     await expect(p.getByRole('heading', { name: 'Your people are waiting.' })).toHaveCount(0);
-    await expect(p.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(p.getByRole('button', { name: /^Turn camera (on|off)$/ })).toBeEnabled();
   }
   await expect(host.getByRole('button', { name: 'Room settings' })).toBeVisible();
   await addVideo(host, 'Still the host');
-  await expect(guest.getByRole('heading', { name: 'Still the host', exact: true })).toBeVisible();
-  await guest.getByRole('tab', { name: /People/ }).click();
+  await currentTitle(guest, 'Still the host');
+  await guest.locator('.room-dock').getByRole('button', { name: /People/ }).click();
   await expect(guest.locator('.participant-row').filter({ hasText: 'Asha' })).toContainText(
     'Room host',
   );
   for (const p of [host, guest]) await p.context().close();
 });
 
-test('the player fills the screen height, and fullscreen controls hide after 5 seconds', async ({
+test('the player fills the screen height, and fullscreen controls hide after 10 seconds', async ({
   page,
 }) => {
   await enter(page, 'Asha');
@@ -190,7 +191,7 @@ test('the player fills the screen height, and fullscreen controls hide after 5 s
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
   const shell = page.locator('.player-shell');
   await expect(shell).not.toHaveClass(/controls-hidden/);
-  await expect(shell).toHaveClass(/controls-hidden/, { timeout: 8_000 });
+  await expect(shell).toHaveClass(/controls-hidden/, { timeout: 13_000 });
   await page.mouse.move(200, 200);
   await page.mouse.move(300, 300);
   await expect(shell).not.toHaveClass(/controls-hidden/);
@@ -210,7 +211,7 @@ test('after a refresh the video carries on from where the room was', async ({ pa
     await serveMedia(route);
   });
   await page.reload();
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Turn camera (on|off)$/ })).toBeEnabled();
   await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
   await expect
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 })
@@ -254,8 +255,9 @@ test('a new message or a friend on the call pops up, with a way to open the chat
   await enter(page, 'Asha');
   const guest = await (await browser.newContext()).newPage();
   await enter(guest, 'Bina', page.url());
-  await page.getByRole('tab', { name: /Queue/ }).click();
+  await page.locator('.room-dock').getByRole('button', { name: /Queue/ }).click();
 
+  await guest.locator('.room-dock').getByText('Chat').click();
   await guest.getByRole('textbox', { name: 'Message your room' }).fill('Popcorn ready?');
   await guest.getByRole('button', { name: 'Send message', exact: true }).click();
   const notice = page.locator('.notice-chat');
@@ -272,11 +274,11 @@ test('a new message or a friend on the call pops up, with a way to open the chat
   await expect(page.locator('.chat-panel').getByText('Starting now')).toBeVisible();
   await expect(page.locator('.notice-chat')).toHaveCount(0);
 
-  await guest.getByRole('button', { name: 'Join call', exact: true }).click();
+  await guest.getByRole('button', { name: 'Join with your microphone', exact: true }).click();
   const callNotice = page.locator('.notice-call');
   await expect(callNotice).toContainText('Bina joined the call');
   await callNotice.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Leave call', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
   await expect(callNotice).toHaveCount(0);
 
   // Someone arriving while a call is on hears about it.
@@ -292,10 +294,11 @@ test('chat fills its panel, the Video tab shows friends, and fullscreen has a se
   await enter(page, 'Asha');
   const guest = await (await browser.newContext()).newPage();
   await enter(guest, 'Bina', page.url());
+  await guest.locator('.room-dock').getByText('Chat').click();
   await expect(page.getByText('A place for the running commentary.')).toHaveCount(0);
 
   // The Video tab: everyone's tile, video only (their sound plays from the main tiles).
-  await page.getByRole('tab', { name: 'Video' }).click();
+  await page.locator('.room-dock').getByRole('button', { name: 'Video' }).click();
   const tiles = page.locator('.video-panel .person-tile');
   await expect(tiles).toHaveCount(2);
   await expect(page.locator('.video-panel audio')).toHaveCount(0);
@@ -331,39 +334,37 @@ test('only the host controls media, and can let someone add to the queue', async
   const guest = await guestContext.newPage();
   await enter(guest, 'Bina', page.url());
 
-  await expect(guest.getByRole('button', { name: 'Choose something to watch' })).toHaveCount(0);
-  await page.getByRole('tab', { name: /People/ }).click();
+  await expect(guest.getByRole('button', { name: 'Dive IN' })).toHaveCount(0);
+  await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
   await page.getByLabel('Manage Bina').click();
   await page.getByRole('button', { name: 'Let them add to queue' }).click();
-  await expect(guest.getByText('Bina can now add to the queue.')).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Dive IN' })).toBeEnabled();
 
   await addVideo(guest, 'Bina’s pick');
-  await expect(page.getByRole('heading', { name: 'Bina’s pick', exact: true })).toBeVisible();
+  await currentTitle(page, 'Bina’s pick');
   // Queue access doesn't include the remote.
   await expect(
     guest.getByRole('button', { name: 'Play for everyone', exact: true }).last(),
   ).toBeDisabled();
   await expect(guest.getByRole('button', { name: 'Remove Bina’s pick' })).toHaveCount(0);
 
+  await page.locator('.room-dock').getByText('People').click();
   await page.getByLabel('Manage Bina').click();
   await page.getByRole('button', { name: 'Stop queue access' }).click();
   await expect(guest.getByRole('button', { name: 'Add media' })).toHaveCount(0);
   await guestContext.close();
 });
 
-test('the room header stays in view while scrolling, but not on short (zoomed-in) screens', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 640 });
+test('room header, player and dock remain accessible at short desktop heights', async ({ page }) => {
   await enter(page, 'Asha');
-  await page.mouse.wheel(0, 2000);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
-  expect((await page.locator('.room-header').boundingBox())?.y).toBe(0);
-  await page.setViewportSize({ width: 1440, height: 480 });
-  await page.evaluate(() => scrollTo(0, 0));
-  await page.mouse.wheel(0, 400);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
-  expect((await page.locator('.room-header').boundingBox())?.y).toBeLessThan(0);
+  for (const height of [640, 480]) {
+    await page.setViewportSize({ width: 1440, height });
+    await page.mouse.wheel(0, 2000);
+    await expect(page.locator('.room-header')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.room-dock')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.player-screen')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
+  }
 });
 
 test('playback stays within a few frames across viewers', async ({ page, browser }) => {

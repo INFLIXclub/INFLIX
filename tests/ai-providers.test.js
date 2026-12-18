@@ -5,6 +5,9 @@ import {
   isRetryableProviderError,
 } from '../backend/src/ai/providers.js';
 
+// This suite models the original two-provider installation.
+delete process.env.CLOUDFLARE_API_TOKEN;
+
 test('quota exhaustion is eligible for provider fallback', () => {
   assert.equal(isRetryableProviderError({
     status: 429,

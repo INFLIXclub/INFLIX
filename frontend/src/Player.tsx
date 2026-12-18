@@ -248,7 +248,11 @@ export default function Player({
   volumeRef.current = { volume, muted: muted || silenced };
   const endedRef = useRef(() => {});
   endedRef.current = () => {
-    if (advances) void next();
+    if (!advances) return;
+    if (room.playlist.length === 1 && media) {
+      clearTimeout(seekTimer.current);
+      void update({ playing: true, position: 0 });
+    } else void next();
   };
   // YouTube's own controls are off, but its player can still be started or paused on this device
   // alone (its play button while playback is blocked, a headset or notification button): share
@@ -337,9 +341,11 @@ export default function Player({
       (!!video && !video.seeking && video.readyState >= 3 && bufferedTarget);
     const settled = !engine.syncing?.() && Date.now() - lastSeek.current > 2500 && streamSettled;
     if (
-      (newStreamTarget || settled) &&
+      // An ended clip needs a seek even if it's shorter than the drift tolerance.
+      (target.playing && target.position === 0 && engine.ended() && targetTime < duration / 2) ||
+      ((newStreamTarget || settled) &&
       Math.abs(drift) >
-        (target.playing ? (streaming ? (newStreamTarget ? 1 : 3) : engine.nudges ? 1 : 1.25) : 0.1)
+        (target.playing ? (streaming ? (newStreamTarget ? 1 : 3) : engine.nudges ? 1 : 1.25) : 0.1))
     ) {
       lastSeek.current = Date.now();
       engine.seek(targetTime);
@@ -456,9 +462,18 @@ export default function Player({
     socket.on('connect', calibrate);
     void calibrate();
     // Back from the background (timers were throttled, the player may have been paused): catch up.
+    let resumeTimer: number | undefined;
     const shown = () => {
+      window.clearTimeout(resumeTimer);
       if (document.visibilityState !== 'visible') return;
       shownAt.current = Date.now();
+      const engine = engineRef.current;
+      if (engine?.resumeAfterVisibilityChange && state.current.playing) {
+        resumeTimer = window.setTimeout(() => {
+          if (engineRef.current === engine && state.current.playing && !blockedRef.current &&
+              document.visibilityState === 'visible') engine.resumeAfterVisibilityChange?.();
+        }, 1600);
+      }
       apply();
       void sync();
     };
@@ -466,6 +481,7 @@ export default function Player({
     const timer = setInterval(sync, 4000);
     const driftTimer = setInterval(apply, 300);
     return () => {
+      window.clearTimeout(resumeTimer);
       document.removeEventListener('visibilitychange', shown);
       socket.off('playback:state', receive);
       socket.off('connect', calibrate);
@@ -1026,8 +1042,8 @@ export default function Player({
                 ref={aiTriggerRef}
                 className="inflix-ai-player-icon inflix-ai-trigger"
                 onClick={openAI}
-                aria-label="Open INFLIX AI"
-                title="INFLIX AI"
+                aria-label="Open IZO"
+                title="IZO"
               >
                 <span className="inflix-ai-trigger-glyph" aria-hidden="true">
                   <Sparkles size={20} strokeWidth={2.1} />
@@ -1078,9 +1094,7 @@ export default function Player({
           onPlaying={() => setLoading(false)}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
-          onEnded={() => {
-            if (advances) void next();
-          }}
+          onEnded={() => endedRef.current()}
           onError={() => {
             if (embedded || !media || !videoRef.current?.getAttribute('src')) return;
             // A stream from a friend's device can be cut short (their connection, the browser

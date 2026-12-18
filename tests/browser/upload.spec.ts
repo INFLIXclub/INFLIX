@@ -6,7 +6,7 @@ import { closeSync, ftruncateSync, openSync } from 'node:fs';
 const fixture = path.resolve('tests/fixtures/flower.mp4');
 
 async function openUpload(page: Page) {
-  await page.getByRole('button', { name: 'Choose something to watch' }).click();
+  await page.getByRole('button', { name: 'Dive IN' }).click();
   await page.getByRole('button', { name: 'From your device' }).click();
 }
 
@@ -20,7 +20,7 @@ test('a video from your device is shared with the room and deleted when removed'
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
   await page.getByLabel('Your name').fill('Advitiya');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -29,7 +29,7 @@ test('a video from your device is shared with the room and deleted when removed'
   await guest.goto(page.url());
   await guest.getByLabel('Your name').fill('Rahul');
   await guest.getByRole('button', { name: 'Let me in' }).click();
-  await expect(guest.getByText('2 people here')).toBeVisible();
+  await expect(guest.getByText('2 online')).toBeVisible();
 
   await openUpload(page);
   // Files that aren't media, or are over 100 MB, are refused before uploading.

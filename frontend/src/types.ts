@@ -57,6 +57,7 @@ export type Engine = {
   paused(): boolean;
   ended(): boolean;
   play(): Promise<void>;
+  resumeAfterVisibilityChange?(): void;
   pause(): void;
   setVolume(volume: number, muted: boolean): void;
   // Picture qualities this viewer can pick from besides 'auto' (YouTube only), best first.

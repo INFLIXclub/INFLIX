@@ -1,11 +1,12 @@
+import { traceTurn, metric, failureKind } from './telemetry.js';
 import multer from 'multer';
 import { Readable } from 'node:stream';
 import { readSessionCookie } from '../auth/cookies.js';
 import { getSession } from '../auth/services/sessions.js';
 import { isAllowedAuthOrigin } from '../auth/origin.js';
-import { analyzeImage } from './vision.js';
+import { analyzeImage, referencesEarlierUpload } from './vision.js';
 import { normalizeHistory, isRelevantImageContext, selectRelevantImageSequences } from './memory.js';
-import { chatWithInflix } from './chat.js';
+import { brandAnswer, chatWithInflix } from './chat.js';
 import {
   shouldResearchEntertainment,
   searchEntertainmentResearch,
@@ -49,7 +50,7 @@ export function createAiAuth(verifyRoomMember) {
     const participantId = req.headers?.['x-inflix-participant-id'];
     const participantToken = req.headers?.['x-inflix-participant-token'];
     if (!roomCode || !participantId || !participantToken || !verifyRoomMember) {
-      return res.status(401).json({ error: 'Join an INFLIX room to use INFLIX AI.' });
+      return res.status(401).json({ error: 'Join an INFLIX room to use IZO.' });
     }
 
     Promise.resolve()
@@ -57,7 +58,7 @@ export function createAiAuth(verifyRoomMember) {
       .then(async (participant) => {
         if (!participant || participant.id !== participantId || typeof participant.name !== 'string') {
           return res.status(401).json({
-            error: 'Your room access has expired. Rejoin the room to use INFLIX AI.',
+            error: 'Your room access has expired. Rejoin the room to use IZO.',
           });
         }
 
@@ -136,6 +137,7 @@ function publicSession(session, visibleAfterSequence = -1) {
       .filter((message) => (message.sequence ?? 0) > visibleAfterSequence)
       .map((message) => ({
         id: message.id,
+        ...(message.requestId ? { requestId: message.requestId } : {}),
         sequence: message.sequence,
         role: message.role,
         authorParticipantId: message.authorParticipantId,
@@ -163,27 +165,28 @@ async function ensureParticipantCursor(aiSessions, roomCode, participantId) {
   return cursor;
 }
 
-async function getSessionForParticipant(req, mode) {
-  const aiSessions = req.aiSessions || req.app?.locals?.aiSessions;
-  if (!aiSessions) throw new Error('AI session storage is unavailable.');
-
-  const session = await aiSessions.getOrCreateSession({
-    roomCode: req.aiRoomCode,
-    mode,
-    ...(mode === 'private' ? { participantId: req.aiParticipant.id } : {}),
-  });
-
-  if (mode === 'private') return { aiSessions, session, cursor: -1 };
-  const cursor = await ensureParticipantCursor(aiSessions, req.aiRoomCode, req.aiParticipant.id);
-  return { aiSessions, session, cursor };
+async function readConversation(aiSessions, roomCode, mode, participantId, knownRevision) {
+  const scope = { roomCode, mode, ...(mode === 'private' ? { participantId } : {}) };
+  return await aiSessions.getSession({ ...scope, knownRevision }) || aiSessions.getOrCreateSession(scope);
 }
 
 export async function aiSessionHandler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const mode = req.query?.mode === 'private' ? 'private' : 'shared';
-    const { session, cursor } = await getSessionForParticipant(req, mode);
-    return res.json({ session: publicSession(session, cursor) });
+    const aiSessions = req.aiSessions || req.app?.locals?.aiSessions;
+    if (!aiSessions) return res.status(503).json({ error: 'AI conversation storage is unavailable.' });
+    const room = req.aiRoomCode;
+    const participant = req.aiParticipant.id;
+    const cursor = mode === 'shared' ? await ensureParticipantCursor(aiSessions, room, participant) : -1;
+    const known = req.headers?.['x-izo-revision'];
+    const prefix = cursor + ':';
+    const session = await readConversation(aiSessions, room, mode, participant,
+      typeof known === 'string' && known.startsWith(prefix) ? known.slice(prefix.length) : undefined);
+    if (session.unchanged) return res.json({ unchanged: true });
+    const revision = prefix + session.id + ':' + session.version;
+    if (known === revision) return res.json({ unchanged: true });
+    return res.json({ session: publicSession(session, cursor), revision });
   } catch (error) {
     console.error('INFLIX AI session error:', error);
     return res.status(error.status || 500).json({ error: 'The conversation could not be loaded.' });
@@ -277,7 +280,18 @@ async function broadcastSharedSession(io, aiSessions, roomCode, session) {
   }
 }
 
-export async function aiHandler(req, res) {
+const quotaApology = 'Sorry, I hit my limit. Our founder’s got blockbuster dreams and an indie API budget. 😅';
+
+export function aiHandler(req, res) {
+  return traceTurn(req, res, handleTurn);
+}
+
+async function handleTurn(req, res) {
+  const requestId = req.body?.requestId;
+  if (requestId !== undefined && (typeof requestId !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId))) {
+    return res.status(400).json({ error: 'Invalid IZO request identifier.' });
+  }
   res.setHeader('Cache-Control', 'no-store');
   const question = typeof req.body?.question === 'string' ? req.body.question.trim().slice(0, 4000) : '';
   const mode = req.body?.mode === 'shared' ? 'shared' : 'private';
@@ -292,38 +306,52 @@ export async function aiHandler(req, res) {
 
   const participantId = req.aiParticipant.id;
   const roomCode = req.aiRoomCode;
-  let prepared;
+  let cursor = -1;
   try {
     // Establish a participant's shared-history boundary before taking the room
     // turn lock; registerParticipant itself takes that same lock.
-    prepared = await getSessionForParticipant(req, mode);
+    if (mode === 'shared') cursor = await ensureParticipantCursor(aiSessions, roomCode, participantId);
   } catch (error) {
-    console.error('INFLIX AI session preparation failed:', error);
+    metric('session_failure', { reason: failureKind(error) });
     return res.status(error.status || 503).json({ error: 'The AI conversation could not be prepared.' });
   }
+  const waitingSince = Date.now();
+  let acquired = false;
+  let stage = 'session';
   const run = async () => {
+    acquired = true;
+    metric('lock', { waitMs: Date.now() - waitingSince, acquired });
     let uploadedAttachment = null;
     let userMessageSaved = false;
     try {
-      const session = await aiSessions.getSession({
-        roomCode,
-        mode,
-        ...(mode === 'private' ? { participantId } : {}),
-      }) || prepared.session;
-      const cursor = mode === 'shared' ? prepared.cursor : -1;
+      const session = await readConversation(aiSessions, roomCode, mode, participantId);
       const visibleMessages = mode === 'shared'
         ? { ...session, messages: session.messages.filter((message) => (message.sequence ?? 0) > cursor) }
         : session;
+      // Check after acquiring the session lock so concurrent retries see the committed turn.
+      if (requestId) {
+        const index = visibleMessages.messages.findIndex(message => message.role === 'user' &&
+          message.authorParticipantId === participantId && message.requestId === requestId);
+        if (index >= 0) {
+          const saved = visibleMessages.messages[index + 1];
+          if (saved?.role !== 'assistant' || !saved.content?.trim() ||
+              (saved.requestId && saved.requestId !== requestId) ||
+              saved.authorParticipantId !== participantId) throw Object.assign(new Error('Incomplete turn'), { status: 409 });
+          metric('replay', { status: 200 });
+          return { answer: saved.content, analysis: saved.analysis, session: publicSession(session, cursor), rawSession: session };
+        }
+      }
       const history = historyFromSession(visibleMessages, cleanQuestion);
+      metric('context', { historyMessages: history.length, upload: !!req.file });
       let analysis = null;
       let answer;
       let sources = [];
 
       if (req.file) {
-        const relevantImageSequences = selectRelevantImageSequences(
+        const relevantImageSequences = referencesEarlierUpload(cleanQuestion) ? selectRelevantImageSequences(
           cleanQuestion,
           visibleMessages.messages,
-        );
+        ) : [];
         const previousImages = relevantImageSequences.length
           ? await loadRecentImages({
               session: visibleMessages,
@@ -335,6 +363,7 @@ export async function aiHandler(req, res) {
               includeSequences: relevantImageSequences,
             })
           : [];
+        stage = 'upload';
         uploadedAttachment = await privateAttachments.upload({
           roomCode,
           mode,
@@ -342,6 +371,7 @@ export async function aiHandler(req, res) {
           buffer: req.file.buffer,
           mimeType: req.file.mimetype,
         });
+        stage = 'vision';
         analysis = await analyzeImage({
           imageBuffer: req.file.buffer,
           mimeType: req.file.mimetype,
@@ -351,6 +381,8 @@ export async function aiHandler(req, res) {
           newImage: true,
         });
         answer = analysis.answer;
+      } else if (brandAnswer(cleanQuestion)) {
+        answer = brandAnswer(cleanQuestion);
       } else {
         const relevantImageSequences = selectRelevantImageSequences(
           cleanQuestion,
@@ -380,11 +412,13 @@ export async function aiHandler(req, res) {
         });
       }
 
+      stage = 'save';
       const turn = {
         roomCode,
         mode,
         ...(mode === 'private' ? { participantId } : {}),
         userMessage: {
+          requestId,
           authorParticipantId: participantId,
           authorName: req.aiParticipant.name,
           role: 'user',
@@ -392,23 +426,25 @@ export async function aiHandler(req, res) {
           attachmentIds: uploadedAttachment ? [uploadedAttachment.id] : [],
         },
         assistantMessage: {
+          requestId,
           authorParticipantId: participantId,
-          authorName: 'INFLIX AI',
+          authorName: 'IZO',
           role: 'assistant',
           content: answer,
           analysis,
           sources,
         },
       };
+      let saved;
       if (aiSessions.appendTurn) {
-        await aiSessions.appendTurn(turn);
+        saved = await aiSessions.appendTurn(turn);
       } else {
         await aiSessions.appendMessage({ ...turn, ...turn.userMessage });
         await aiSessions.appendMessage({ ...turn, ...turn.assistantMessage });
       }
       userMessageSaved = true;
 
-      const updated = await aiSessions.getSession({
+      const updated = saved?.session ?? await aiSessions.getSession({
         roomCode,
         mode,
         ...(mode === 'private' ? { participantId } : {}),
@@ -425,7 +461,7 @@ export async function aiHandler(req, res) {
             attachmentId: uploadedAttachment.id,
           });
         } catch (cleanupError) {
-          console.error('Could not remove an unreferenced AI image:', cleanupError);
+          metric('cleanup_failure', { reason: failureKind(cleanupError) });
         }
       }
       throw error;
@@ -448,17 +484,39 @@ export async function aiHandler(req, res) {
     }
     return res.json({ answer: result.answer, analysis: result.analysis, session: result.session });
   } catch (error) {
-    console.error(`INFLIX ${mode} AI error:`, error);
+    if (!acquired) metric('lock', { waitMs: Date.now() - waitingSince, acquired });
+    metric('failure', { reason: failureKind(error), stage });
+    if (error.status === 409) {
+      return res.status(409).json({ error: 'This conversation is busy. Please retry in a moment.' });
+    }
     if (error.status === 429 || error.code === 'rate_limit_exceeded') {
+      const wait = Number.isFinite(error.retryAfter) && error.retryAfter > 0 ? Math.ceil(error.retryAfter) : 60;
+      if (wait) res.setHeader('Retry-After', String(wait));
       return res.status(429).json({
-        error: 'The AI provider has temporarily limited requests. Please try again shortly.',
+        error: quotaApology + ' Try again in about ' +
+          (wait < 60 ? wait + (wait === 1 ? ' second.' : ' seconds.') : Math.ceil(wait / 60) + ' min.'),
         code: 'AI_USAGE_LIMIT_REACHED',
       });
+    }
+    if (req.file) {
+      if (stage === 'upload') return res.status(503).json({error: 'IZO could not store the image. Retry the upload in a moment.'});
+      if (stage === 'save') return res.status(503).json({error: 'IZO could not confirm the saved analysis. Retry this message to check it.'});
+      if (stage === 'vision') {
+        const timeout = [408, 504].includes(error.status) || failureKind(error) === 'timeout';
+        const message = timeout && error.hitQuota
+          ? quotaApology + ' My backup timed out too. Give me a minute and try again.'
+          : timeout ? 'Sorry, I timed out looking at that shot. Give me another take? 🎬 Tap Retry.'
+          : error.declined ? 'IZO could not answer that image request. Try asking about visible details.'
+          : error.code === 'invalid_structure' ? 'The image analysis was incomplete. Retry this image.'
+          : error.invalidImage ? error.message
+          : 'Image analysis is unavailable right now. Retry shortly or send a text question.';
+        return res.status(timeout ? 504 : error.invalidImage ? error.status : error.declined ? 400 : 502).json({error: message});
+      }
     }
     return res.status(error.status || 500).json({
       error: error.status === 503
         ? error.message
-        : 'INFLIX AI could not process your message. Please try again.',
+        : 'IZO could not process your message. Please try again.',
     });
   }
 }

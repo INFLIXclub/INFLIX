@@ -288,6 +288,7 @@ frame.style.transform =
     }
     return seekPending !== null;
   };
+  let hasPlayed = false;
   const player: YTPlayer = new YT.Player(mount, {
     videoId,
     width: '100%',
@@ -311,6 +312,7 @@ frame.style.transform =
         const automatic = !!pending || !!seekPending || (pausePending && data === YT_STATE.PAUSED);
         if (data === YT_STATE.PAUSED) pausePending = false;
         if (data === YT_STATE.PLAYING) {
+          hasPlayed = true;
           cuedAt = null;
           autoplayBlocked = false;
           seeking();
@@ -367,6 +369,12 @@ frame.style.transform =
     setRate(rate) {
       desiredRate = rate;
       player.setPlaybackRate(rate);
+    },
+    // The iframe can keep reporting BUFFERING after the browser suspends
+    // its video. A pending resume can itself stall. Protect the initial startup and blocked prompts.
+    resumeAfterVisibilityChange() {
+      if (ready && hasPlayed && !autoplayBlocked && state() === YT_STATE.BUFFERING)
+        player.playVideo();
     },
     paused: () => autoplayBlocked || !active(),
     ended: () => state() === YT_STATE.ENDED,

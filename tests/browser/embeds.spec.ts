@@ -16,7 +16,7 @@ test('a Vimeo link plays in its embedded player, in sync for everyone', async ({
 }) => {
   test.setTimeout(120_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
   await page.getByLabel('Your name').fill('Asha');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -26,7 +26,7 @@ test('a Vimeo link plays in its embedded player, in sync for everyone', async ({
   await guest.getByLabel('Your name').fill('Bina');
   await guest.getByRole('button', { name: 'Let me in' }).click();
 
-  await page.getByRole('button', { name: 'Choose something to watch' }).click();
+  await page.getByRole('button', { name: 'Dive IN' }).click();
   await page.getByLabel('Media link').fill('https://vimeo.com/1084537');
   // A site with its own player is always a video.
   await expect(page.getByLabel('Type')).toHaveCount(0);

@@ -237,9 +237,10 @@ export function createMemoryAiSessionStore({
         validateParticipant(input.authorParticipantId);
         const message = {
           id: randomUUID(),
-          sequence: session.version + 1,
+          sequence: session.version + appended.length + 1,
           role: input.role,
           authorParticipantId: input.authorParticipantId,
+          ...(input.requestId ? { requestId: input.requestId } : {}),
           authorName: typeof input.authorName === 'string' ? input.authorName.slice(0, 24) : '',
           content: input.content,
           attachmentIds,
@@ -248,10 +249,11 @@ export function createMemoryAiSessionStore({
           createdAt: Date.now(),
           status: 'complete',
         };
-        session.messages.push(message);
-        session.version += 1;
         appended.push(message);
       }
+      // Validate both halves before mutating the live session.
+      session.messages.push(...appended);
+      session.version += appended.length;
       const removedMessages = maxMessages === null ? [] : session.messages.slice(0, -maxMessages);
       if (maxMessages !== null) session.messages = session.messages.slice(-maxMessages);
       const removedAttachmentIds = [...new Set(removedMessages.flatMap((item) => item.attachmentIds || []))];

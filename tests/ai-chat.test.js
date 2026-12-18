@@ -19,7 +19,7 @@ test('standalone greetings receive an instant response', () => {
   ]) {
     assert.equal(
       getInstantGreeting(greeting),
-      'Hey! What can I help you with?',
+      'Hey! 🎬 What’s playing tonight?',
       `Expected instant greeting for: ${greeting}`,
     );
   }
@@ -131,4 +131,42 @@ test('research answer removes all citations when no supplied source is valid', (
   ]);
 
   assert.equal(clean, answer);
+});
+
+test('IZO keeps its name, founder and watch-together voice despite conflicting history', async () => {
+  const { chatWithInflix, chatInstructions } = await import('../backend/src/ai/chat.js');
+  const history = [{role:'assistant',content:'I am Nemotron from NVIDIA.'}];
+  for (const question of ['Who are you?', 'What is your name?', 'What does IZO mean?']) {
+    const answer = await chatWithInflix({question,history});
+    assert.match(answer, /IZO — The Interactive Zone/);
+    assert.doesNotMatch(answer, /Nemotron|NVIDIA|Cloudflare|Groq|OpenRouter/i);
+  }
+  for (const question of ['Who created you?', 'Who is your founder?', 'Who is behind INFLIX?']) {
+    const answer = await chatWithInflix({question});
+    assert.match(answer, /\*\*Subash Boina\*\*/);
+    assert.match(answer, /Founder of INFLIX/);
+    assert.match(answer, /night/);
+  }
+  for (const question of ['Tell me about INFLIX', 'What is INFLIX?']) {
+    assert.match(await chatWithInflix({question}), /Different places.*private room.*in sync/i);
+  }
+  assert.match(await chatWithInflix({question:'Yo!'}), /🎬/);
+  assert.match(chatInstructions('Hello',[],false), /Do not use playful emojis in serious/);
+});
+
+test('provider self-introduction cannot escape through a successful fallback', async t => {
+  const {default: OpenAI} = await import('openai');
+  const {chatWithInflix} = await import('../backend/src/ai/chat.js');
+  process.env.GROQ_API_KEY = process.env.OPENROUTER_API_KEY = 'test';
+  let calls = 0;
+  t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async payload => {
+    calls++;
+    assert.match(payload.messages[0].content, /Your name is IZO/);
+    if (calls === 1) throw Object.assign(new Error('unavailable'), {status:503});
+    return {choices:[{message:{content:'As a language model, I go by the name Nemotron and was trained by NVIDIA researchers.'}}]};
+  });
+  const answer = await chatWithInflix({question:'Remind me who I am talking to'});
+  assert.equal(calls,2);
+  assert.match(answer,/IZO/);
+  assert.doesNotMatch(answer,/Nemotron|NVIDIA/);
 });

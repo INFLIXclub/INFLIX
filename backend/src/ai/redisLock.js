@@ -17,12 +17,17 @@ export async function withRedisAiLock(
   const token = randomUUID();
   let acquired = false;
 
+  const deadline = Date.now() + waitAttempts * waitMs;
   for (let attempt = 0; attempt < waitAttempts; attempt += 1) {
     if (await redis.set(key, token, 'PX', leaseMs, 'NX') === 'OK') {
       acquired = true;
       break;
     }
-    if (attempt + 1 < waitAttempts) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    // Desynchronize competing participants while preserving the original wait budget.
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || attempt + 1 === waitAttempts) break;
+    const delay = Math.min(1000, waitMs * 2 ** Math.min(attempt, 4));
+    await new Promise(resolve => setTimeout(resolve, Math.min(remaining, delay * (0.7 + Math.random() * 0.3))));
   }
 
   if (!acquired) {

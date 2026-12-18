@@ -2961,3 +2961,76 @@
 .inflix-ai .inflix-ai-report-source:hover .inflix-ai-report-source-arrow {
   transform: none;
 }
+
+.inflix-ai .izo-send-failure {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.inflix-ai .izo-send-failure button {
+  cursor: pointer;
+  display: block;
+  margin: 8px 0 4px auto;
+  padding: 6px 16px;
+  min-height: 34px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: #454c57;
+  color: #f3f5f8;
+  font-weight: 500;
+}
+
+.inflix-ai .izo-send-failure button {
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .inflix-ai .izo-send-failure button:hover:not(:disabled) {
+    background-color: #596371;
+    transform: translateY(-1px);
+  }
+}
+
+.inflix-ai .izo-send-failure button:active:not(:disabled) {
+  background: #535c69;
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inflix-ai .izo-send-failure button {
+    transition: none;
+    transform: none !important;
+  }
+}
+
+.inflix-ai .izo-send-failure button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.inflix-ai .inflix-ai-user-message:is(.is-single-line, .is-multiline) {
+  background: #30353d;
+  color: #ebeef2;
+  border: 0;
+  box-shadow: none;
+  border-radius: 20px;
+  padding: 6px 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+.inflix-ai .inflix-ai-user-message-row .inflix-ai-user-message.is-single-line {
+  border-radius: 999px;
+}
+.inflix-ai .inflix-ai-report-question-list .inflix-ai-report-question {
+  background: #30353d;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 13px;
+  min-height: 32px;
+}
+.inflix-ai .inflix-ai-report-question-list .inflix-ai-report-question:hover {
+  background: #393f49;
+}

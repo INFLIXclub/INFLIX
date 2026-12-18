@@ -1,3 +1,4 @@
+import { currentTitle } from './currentTitle';
 import { test, expect, type Page } from '@playwright/test';
 
 // Uses the real YouTube embed, so it needs network access to youtube.com.
@@ -10,7 +11,7 @@ async function enter(page: Page, url: string | null, name: string) {
     await page.getByRole('button', { name: 'Let me in' }).click();
   } else {
     await page.goto(process.env.inflix_URL || '/');
-    await page.getByRole('button', { name: 'Create a room', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -28,9 +29,9 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   const guest = await guestContext.newPage();
   guest.on('pageerror', (e) => errors.push(e.message));
   await enter(guest, url, 'Rahul');
-  await expect(guest.getByText('2 people here')).toBeVisible();
+  await expect(guest.getByText('2 online')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Choose something to watch' }).click();
+  await page.getByRole('button', { name: 'Dive IN' }).click();
   await page.getByLabel('Media link').fill(VIDEO);
   await expect(page.getByText('Plays in YouTube’s player for everyone.')).toBeVisible();
   await expect(page.getByLabel('Type')).toHaveCount(0);
@@ -38,7 +39,7 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   await expect(page.getByLabel('Give it a title')).not.toHaveValue('');
   const title = await page.getByLabel('Give it a title').inputValue();
   await page.getByRole('button', { name: 'Add to our queue' }).click();
-  await expect(guest.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await currentTitle(guest, title);
   await expect(guest.locator('.youtube-host iframe')).toBeVisible();
 
   await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
@@ -58,7 +59,9 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   const frame = (await page.locator('.youtube-host iframe').boundingBox())!;
   expect(frame.y).toBeLessThanOrEqual(shown.y - 100);
   expect(frame.y + frame.height).toBeGreaterThanOrEqual(shown.y + shown.height + 100);
-  expect(Math.abs(frame.width - shown.width)).toBeLessThan(1);
+  // Fill covers the viewport by centering and cropping the wider dimension.
+  expect(Math.abs(frame.width - Math.max(shown.width, shown.height * 16 / 9))).toBeLessThan(1);
+  expect(Math.abs(frame.x + frame.width / 2 - shown.x - shown.width / 2)).toBeLessThan(1);
   await page.screenshot({ path: 'test-results/youtube-started.png' });
   // Quality is picked from our controls, for this device only.
   const quality = page.getByRole('combobox', { name: 'Video quality on this device' });
