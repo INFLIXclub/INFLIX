@@ -3,7 +3,7 @@ import { MessageCircle, MessageCircleOff, Send } from 'lucide-react';
 import type { Message } from './types';
 import NoticeStack, { type Notice } from './Notices';
 
-const EMOJIS = ['❤️', '😂', '🔥', '👏', '🍿', '✨'];
+import { quickReactions } from './ReactionBurst';
 const load = () => {
   try {
     return localStorage.getItem('inflix-fullscreen-chat') !== 'hidden';
@@ -17,7 +17,6 @@ export default function FullscreenChat({
   messages,
   meId,
   connected,
-  reactions,
   onSend,
   onReact,
   notices,
@@ -26,7 +25,6 @@ export default function FullscreenChat({
   messages: Message[];
   meId: string;
   connected: boolean;
-  reactions: { id: string; emoji: string; name: string }[];
   onSend: (text: string) => Promise<boolean>;
   onReact: (emoji: string) => void;
   notices: Notice[];
@@ -49,14 +47,6 @@ export default function FullscreenChat({
         notices={open ? notices.filter((n) => n.kind !== 'chat') : notices}
         dismiss={dismiss}
       />
-      <div className="fs-reactions" aria-live="polite">
-        {reactions.map((reaction, index) => (
-          <span key={reaction.id} style={{ left: `${30 + (index % 5) * 8}%` }}>
-            <span>{reaction.emoji}</span>
-            <small>{reaction.name}</small>
-          </span>
-        ))}
-      </div>
       <button
         className="fs-toggle"
         onClick={toggle}
@@ -85,7 +75,7 @@ export default function FullscreenChat({
               )}
           </div>
           <div className="fs-emoji">
-            {EMOJIS.map((emoji) => (
+            {quickReactions.map((emoji) => (
               <button
                 key={emoji}
                 onClick={() => onReact(emoji)}

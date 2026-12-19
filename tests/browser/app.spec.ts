@@ -146,6 +146,13 @@ test('two independent browsers share chat, media playback, permissions, and rest
   await page.locator('.room-dock').getByText('Chat').click();
   await page.screenshot({ path: 'test-results/desktop-room-active.png', fullPage: true });
   await page.getByRole('button', { name: 'Invite friends', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Room locked' })).toBeVisible();
+  await expect(page.getByLabel('Or share the link')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Room settings' }).click();
+  await page.getByRole('switch', { name: 'Lock room' }).click();
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Invite friends', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Better with your people.' })).toBeVisible();
   await expect(page.getByLabel('Or share the link')).toHaveValue(url);
   await page.getByRole('button', { name: 'Close dialog' }).click();
@@ -220,7 +227,7 @@ test('mobile has no horizontal overflow and switches between watch, chat, people
     .getByRole('navigation', { name: 'Room controls' })
     .getByRole('button', { name: 'People', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'Good company' })).toBeVisible();
+  await expect(page.locator('.participants-panel h3')).toHaveText(await page.locator('.room-heading > span').innerText());
   await page
     .getByRole('navigation', { name: 'Room controls' })
     .getByRole('button', { name: 'Video', exact: true })
@@ -372,6 +379,12 @@ for (const mobile of firefoxViewer ? [false] : [false, true]) {
         [page, guest].map((p) => video(p).evaluate((el: HTMLVideoElement) => el.currentTime)),
       );
       expect(Math.abs(mine - theirs)).toBeLessThan(0.5);
+      if (!firefoxViewer) {
+        for (const client of [page, guest]) {
+          await expect.poll(() => video(client).evaluate((el: HTMLVideoElement) =>
+            !el.paused && el.currentTime > 0 && el.currentTime < 2)).toBe(true);
+        }
+      }
     } finally {
       await context.close();
       if (firefoxViewer) await viewerBrowser.close();
@@ -574,5 +587,337 @@ test('stream clock corrections wait for buffered data but host seeks still apply
       .toBe(1);
   } finally {
     await context.close();
+  }
+});
+
+test('room code notification clears the playback timeline', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-write']);
+  await page.route('https://media.example.test/flower.mp4', serveMedia);
+  await createRoom(page);
+  await addFixture(page);
+  await page.locator('.room-code').click();
+  const toast = page.locator('.toast');
+  await expect(toast).toHaveText('Room code copied.');
+  await expect(toast.locator('.lucide-check')).toBeVisible();
+  const seek = page.getByRole('slider', { name: 'Seek for everyone' });
+  expect(await toast.evaluate(el => el.getBoundingClientRect().bottom))
+    .toBeLessThan(await seek.evaluate(el => el.getBoundingClientRect().top));
+});
+
+for (const width of [390, 1440]) {
+  test(`chat opens at the latest message without scrolling through history at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await createRoom(page, 'Maya');
+    const controls = page.getByRole('navigation', { name: 'Room controls' });
+    const chat = controls.getByRole('button', { name: 'Chat', exact: true });
+    await chat.click();
+    // Simulate a long history without triggering message rate limits.
+    await page.addStyleTag({ content: '.chat-messages::before { content: ""; flex: 0 0 1800px; }' });
+    const input = page.getByRole('textbox', { name: 'Message your room' });
+    await input.fill('Last message');
+    await input.press('Enter');
+    await expect(page.locator('.chat-messages')).toContainText('Last message');
+    await controls.getByRole('button', { name: 'People', exact: true }).click();
+    await chat.click();
+    const list = page.locator('.chat-messages');
+    expect(await list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+    await expect(list.getByText('Last message')).toBeInViewport();
+  });
+}
+
+test('cancelling screen capture shows an informational notice', async ({ page }) => {
+  await createRoom(page);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      throw new DOMException('Cancelled', 'NotAllowedError');
+    };
+  });
+  await page.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('cancelled');
+  await expect(page.locator('.toast .toast-info')).toBeVisible();
+  await expect(page.locator('.toast .lucide-check')).toHaveCount(0);
+});
+
+test('mobile participant actions float over the list and reconnect stays compact', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  let disconnect: (() => Promise<void>) | undefined;
+  await page.routeWebSocket(/socket\.io/, route => {
+    route.connectToServer();
+    disconnect = () => route.close();
+  });
+  const url = await createRoom(page);
+  const guest = await browser.newPage();
+  await joinRoom(guest, url);
+  await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
+  const invite = page.getByRole('button', { name: 'Invite your people' });
+  await invite.waitFor();
+  await invite.hover({ trial: true });
+  const before = await invite.boundingBox();
+  await page.getByLabel('Manage Rahul').click();
+  const menu = page.locator('.person-menu > div');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByText('Make host')).toBeVisible();
+  expect(await invite.boundingBox()).toEqual(before);
+  await expect(menu.locator('button').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.locator('.participants-panel h3').click();
+  await expect(menu).toBeHidden();
+  await guest.close();
+  await expect(page.locator('.participant-row').getByText('Reconnecting…')).toBeVisible();
+  await page.getByLabel('Manage Rahul').click();
+  await expect(menu).toBeVisible();
+  await expect(menu.getByText('Make host')).toHaveCount(0);
+  await page.context().setOffline(true);
+  await disconnect?.();
+  const banner = page.locator('.connection-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toBeInViewport({ ratio: 1 });
+  expect(await banner.evaluate(el => el.clientWidth)).toBeLessThan(200);
+});
+
+test('IZO starter prompts populate the composer', async ({ page }) => {
+  await createRoom(page);
+  await page.getByLabel('Open IZO').click();
+  const prompts = page.locator('.inflix-ai-suggestions button');
+  await expect(prompts).toHaveCount(11);
+  const checkRows = async () => {
+    const sizes = await prompts.evaluateAll(buttons => buttons.map(button => button.clientHeight));
+    expect(new Set(sizes).size).toBe(1);
+  };
+  await checkRows();
+  const personal = await prompts.allTextContents();
+  const input = page.getByLabel('Ask IZO', { exact: true });
+  await expect(page.locator('.inflix-ai-composer')).toHaveCSS('background-color', 'rgb(33, 36, 41)');
+  for (const prompt of await prompts.all()) {
+    await prompt.click();
+    await expect(page.getByLabel('Ask IZO', { exact: true })).toHaveValue(await prompt.innerText());
+  }
+  await page.getByLabel('Switch to Room AI').click();
+  await expect(input).toHaveValue('');
+  await expect(prompts).toHaveCount(11);
+  await checkRows();
+  expect(new Set([...personal, ...await prompts.allTextContents()]).size).toBe(22);
+  await prompts.first().click();
+  const roomDraft = await input.inputValue();
+  await page.getByLabel('Switch to Private AI').click();
+  await expect(input).toHaveValue(personal[10]);
+  await page.getByLabel('Switch to Room AI').click();
+  await expect(input).toHaveValue(roomDraft);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const groups = page.locator('.inflix-ai-prompt-group');
+  await expect(groups).toHaveCount(4);
+  expect(await groups.evaluateAll(rows => rows.map(row => row.childElementCount))).toEqual([2, 3, 2, 2]);
+  await checkRows();
+  await prompts.last().click();
+  await expect(input).toHaveValue(await prompts.last().innerText());
+});
+
+test('narrow phone keeps the room and active call controls usable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await createRoom(page);
+  await expect(page.locator('.desktop-gate')).toBeHidden();
+  const dock = page.locator('.room-dock');
+  await dock.getByRole('button', { name: 'Join with your microphone' }).click();
+  const leave = dock.getByRole('button', { name: 'Leave call' });
+  await expect(leave).toBeVisible();
+  for (const width of [280, 320, 359]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    await expect(leave).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.room-code')).toBeInViewport({ ratio: 1 });
+  }
+  await leave.click();
+  await dock.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(page.getByLabel('Message your room')).toBeVisible();
+});
+
+test('room lock follows the host on desktop and phone, with equal People menu targets', async ({ page, browser }) => {
+  const url = await createRoom(page);
+  const phone = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  try {
+    await joinRoom(phone, url);
+    await page.getByRole('button', { name: 'Room settings' }).click();
+    const toggle = page.getByRole('switch', { name: 'Lock room' });
+    await toggle.click();
+    for (const client of [page, phone]) {
+      await expect(client.locator('.room-code .lucide-lock-keyhole')).toBeInViewport();
+      await expect(client.locator('.room-code-copy')).toHaveCount(0);
+    }
+    await phone.evaluate(() => {
+      navigator.clipboard.writeText = async () => { document.body.dataset.copied = 'true'; };
+    });
+    await phone.locator('.room-code').click();
+    await expect(phone.locator('.toast')).toHaveText('The host has locked the room.');
+    await expect(phone.locator('body')).not.toHaveAttribute('data-copied', 'true');
+    await phone.locator('.room-dock').getByRole('button', { name: 'People' }).click();
+    await phone.getByText('Invite your people', { exact: true }).click();
+    const invite = phone.locator('.share-modal');
+    await expect(invite).toContainText('Room locked');
+    await expect(invite.getByRole('button', { name: /copy|share/i })).toHaveCount(0);
+    await phone.keyboard.press('Escape');
+    await toggle.click();
+    await expect(phone.locator('.room-code .lucide-lock-keyhole')).toHaveCount(0);
+    await expect(page.locator('.room-code-copy')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('.room-dock').getByRole('button', { name: 'People' }).click();
+    await page.getByLabel('Manage Rahul').click();
+    const actions = page.locator('.person-menu button');
+    await expect(actions).toHaveCount(3);
+    for (const action of await actions.all()) {
+      await action.hover();
+      expect(await action.evaluate(el => el.clientWidth === el.parentElement!.clientWidth - 12)).toBe(true);
+    }
+  } finally {
+    await phone.close();
+  }
+});
+
+test('touch chat stays beside the player on landscape phones', async ({ browser }) => {
+  const phone = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } });
+  try {
+    await createRoom(phone, 'Alexandra Longname');
+    await phone.locator('.room-dock').getByRole('button', { name: 'Chat' }).click();
+    const input = phone.getByLabel('Message your room');
+    await expect(input).toHaveCSS('font-size', '16px');
+    for (const [width, height] of [[667, 375], [740, 360], [844, 390]]) {
+      await phone.setViewportSize({ width, height });
+      await expect(input).toBeInViewport({ ratio: 0.95 });
+      await expect(phone.locator('.room-code')).toBeInViewport();
+      await expect.poll(() => phone.evaluate(() =>
+        document.querySelector('.player-shell')!.getBoundingClientRect().right <=
+        document.querySelector('.drawer-card')!.getBoundingClientRect().left
+      )).toBe(true);
+    }
+  } finally {
+    await phone.close();
+  }
+});
+
+test('IZO keeps all starter questions above the composer on short phones', async ({ page }) => {
+  await createRoom(page);
+  await page.getByLabel('Open IZO').click();
+  const prompts = page.locator('.inflix-ai-suggestions button');
+  for (const mode of ['Private', 'Room']) {
+    if (mode === 'Room') await page.getByLabel('Switch to Room AI').click();
+    for (const [width, height] of [[320, 568], [667, 375], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await expect(prompts).toHaveCount(width <= 640 ? 9 : 11);
+      await expect(prompts.first()).toBeInViewport({ ratio: 0.98 });
+      await expect(prompts.last()).toBeInViewport({ ratio: 0.98 });
+    }
+  }
+});
+
+test('host handoff reorders People and expanded reactions reach both viewers', async ({ page, browser }) => {
+  const url = await createRoom(page);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await joinRoom(phone, url);
+    const viewers = [page, phone];
+    for (const client of viewers) {
+      await client.locator('.room-dock').getByRole('button', { name: 'People' }).click();
+    }
+    await page.getByLabel('Manage Rahul').click();
+    await page.getByText('Make host', { exact: true }).click();
+    for (const client of viewers) {
+      const host = client.locator('.participant-row').first();
+      await expect(host).toContainText('Rahul');
+      await expect(host).toContainText('Room host');
+      await client.locator('.room-dock').getByRole('button', { name: 'Chat' }).click();
+      await client.getByLabel('Send a reaction').click();
+      const picker = client.locator('.emoji-picker');
+      await expect(picker).toHaveCSS('height', await client.locator('.chat-composer').evaluate(el => getComputedStyle(el).height));
+      await client.getByLabel('More emojis').click();
+      await expect(client.getByLabel('React 🎉')).toBeInViewport();
+    }
+    await phone.getByLabel('React 🤣').tap();
+    await expect(page.locator('.floating-reactions')).toContainText('🤣');
+    await phone.getByLabel('Send a reaction').tap();
+    await phone.getByLabel('More emojis').tap();
+    await phone.getByLabel('React 🎉').tap();
+    await expect(page.locator('.floating-reactions')).toContainText('🎉');
+    for (const client of viewers) {
+      await expect(client.locator('.floating-reactions > span')).toHaveCount(1);
+      await expect(client.locator('.floating-reactions i')).toHaveCount(18);
+      await expect(client.locator('.floating-reactions')).toContainText('Rahul');
+    }
+  } finally {
+    await phone.close();
+  }
+});
+
+test('phone guest menu stays above IZO', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createRoom(page);
+  await page.getByLabel('Open IZO').click();
+  await expect(page.locator('.inflix-ai.is-open')).toBeVisible();
+  const messages = page.locator('.inflix-ai-messages');
+  expect(await messages.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  await page.locator('.room-account-button').click();
+  for (const label of ['Sign in', 'Leave room']) {
+    await expect(page.locator('.room-guest-options').getByText(label).locator('svg')).toBeVisible();
+  }
+  await page.locator('.room-guest-options').getByText('Leave room').click();
+  await expect(page.locator('.leave-room-modal')).toBeVisible();
+});
+
+test('every reaction produces one matching wave on desktop and phone', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const url = await createRoom(page);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const viewers = [page, phone];
+  const emojis: string[] = JSON.parse(readFileSync('backend/src/reactions.json', 'utf8'));
+  try {
+    await joinRoom(phone, url);
+    for (const viewer of viewers) {
+      await viewer.locator('.room-dock').getByRole('button', { name: 'Chat' }).click();
+      await viewer.locator('.floating-reactions').evaluate(layer => {
+        layer.setAttribute('data-events', '0');
+        new MutationObserver(records => {
+          const added = records.flatMap(record => Array.from(record.addedNodes)).filter(node => node instanceof HTMLElement);
+          layer.setAttribute('data-events', String(Number(layer.getAttribute('data-events')) + added.length));
+        }).observe(layer, { childList: true });
+      });
+    }
+    let count = 0;
+    for (const sender of viewers) {
+      for (const [i, emoji] of emojis.entries()) {
+        const select = async (name: string) => {
+          const target = sender.getByRole('button', { name, exact: true });
+          if (sender === phone) await target.tap();
+          else await target.click();
+        };
+        await select('Send a reaction');
+        if (i >= 6) await select('More emojis');
+        await select('React ' + emoji);
+        count++;
+        const waves = await Promise.all(viewers.map(async viewer => {
+          const layer = viewer.locator('.floating-reactions');
+          await expect(layer).toHaveAttribute('data-events', String(count));
+          const wave = layer.locator('span').filter({ hasText: emoji });
+          await expect(wave).toHaveCount(1);
+          await expect(wave.locator('i')).toHaveCount(18);
+          return wave.evaluate(el => ({
+            id: el.dataset.reactionId,
+            paths: Array.from(el.querySelectorAll('i'), icon => [icon.style.cssText, getComputedStyle(icon).animationName]),
+          }));
+        }));
+        expect(waves[0].id).toBeTruthy();
+        expect(waves[0].paths.every(path => path[1] === 'reaction-wave')).toBe(true);
+        expect(waves[1]).toEqual(waves[0]);
+      }
+    }
+    for (const viewer of viewers) {
+      await expect(viewer.locator('.floating-reactions > span')).toHaveCount(0);
+      await expect(viewer.locator('.floating-reactions')).toHaveAttribute('data-events', '36');
+    }
+    await page.getByRole('button', { name: 'Room settings' }).click();
+    await page.getByRole('button', { name: 'End room for everyone' }).click();
+    await page.getByRole('button', { name: 'End room', exact: true }).click();
+    for (const viewer of viewers) {
+      await expect(viewer.locator('.toast')).toContainText('ended this watch party');
+      await expect(viewer.locator('.toast')).toHaveCSS('border-radius', '999px');
+    }
+  } finally {
+    await phone.close();
   }
 });

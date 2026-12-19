@@ -462,3 +462,202 @@ test('a video paused by the phone in the background starts again at once', async
   await expect(page.getByRole('button', { name: 'Pause for everyone', exact: true })).toBeVisible();
   await expect(page.locator('.autoplay-prompt')).toHaveCount(0);
 });
+
+async function fakeShare(client: Page) {
+  await client.addInitScript(() => {
+    // A moving test surface substitutes for the native OS picker. WebRTC is real.
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d')!;
+      const timer = setInterval(() => {
+        ctx.fillStyle = '#15a578';
+        ctx.fillRect(0, 0, 640, 360);
+        ctx.clearRect(0, 0, Date.now() % 100, 10);
+        const room = Reflect.get(window, 'roomImage');
+        if (room) ctx.drawImage(room, 0, 0, 640, 360);
+      }, 80);
+      const stream = canvas.captureStream(12);
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const output = context.createMediaStreamDestination();
+      tone.connect(output);
+      tone.start();
+      stream.addTrack(output.stream.getAudioTracks()[0]);
+      const track = stream.getVideoTracks()[0];
+      Reflect.set(window, 'shareTrack', track);
+      track.addEventListener('ended', () => clearInterval(timer));
+      return stream;
+    };
+  });
+}
+
+async function expectSharedPixels(client: Page) {
+  const stage = client.locator('.watch-stage .shared-screen');
+  await expect(stage.locator('.screen-wait')).toHaveCount(0);
+  // Check the composited player, including whether a layer is covering the video.
+  await expect.poll(async () => {
+    const png = await stage.screenshot();
+    return client.evaluate(async (src) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + src;
+      await img.decode();
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.drawImage(img, img.width / 2, img.height / 2, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return g > 120 && g > r + 60 && b > 70;
+    }, png.toString('base64'));
+  }).toBe(true);
+}
+
+test('screen share needs host approval, streams inside the player and releases capture', async ({ page, browser }) => {
+  await enter(page, 'Host');
+  const guest = await browser.newPage();
+  const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  await fakeShare(mobile);
+  await fakeShare(guest);
+  const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+  try {
+    await enter(guest, 'Guest', page.url());
+    await enter(mobile, 'Phone', page.url());
+    for (const viewer of [guest, mobile]) await expect(viewer.locator('.screen-trigger')).toHaveCount(0);
+    await button(page, 'Room settings').click();
+    const setting = page.getByRole('switch', { name: 'Screen sharing requests' });
+    await expect(setting).toHaveAttribute('aria-checked', 'false');
+    await setting.click();
+    await mobile.locator('.screen-trigger').tap();
+    await expect(mobile.getByText(/available on desktop only/)).toBeVisible();
+    await expect(page.locator('.notice-screen')).toHaveCount(0);
+    await setting.click();
+    for (const viewer of [guest, mobile]) await expect(viewer.locator('.screen-trigger')).toHaveCount(0);
+    await setting.click();
+    await page.keyboard.press('Escape');
+    await button(guest, 'Request screen sharing').click();
+    await expect(page.locator('.notice-stack .notice-screen')).toContainText('Guest');
+    await button(page, 'Decline').click();
+    await expect(guest.locator('.share-prompt')).toContainText('declined');
+    await button(guest, 'Request screen sharing').click();
+    await button(page, 'Allow').click();
+    await expect(guest.locator('.share-prompt')).toContainText('approved');
+    expect(await guest.evaluate(() => Reflect.has(window, 'shareTrack'))).toBe(false);
+    await button(guest, 'Choose screen').click();
+    const video = page.locator('.watch-stage .shared-screen video');
+    await expect(video).toBeVisible();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
+    await expectSharedPixels(guest);
+    for (const client of [page, mobile]) {
+      await expectSharedPixels(client);
+      const sound = client.locator('.shared-screen audio');
+      await expect(sound).toHaveJSProperty('muted', false);
+      await expect(sound).toHaveJSProperty('paused', false);
+      await expect.poll(() => sound.evaluate(async (el: HTMLAudioElement) => {
+        const ctx = new AudioContext();
+        const analyser = ctx.createAnalyser();
+        const output = (el as HTMLAudioElement & { captureStream(): MediaStream }).captureStream();
+        ctx.createMediaStreamSource(output).connect(analyser);
+        await new Promise(resolve => setTimeout(resolve, 160));
+        const samples = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(samples);
+        await ctx.close();
+        return Math.max(...samples);
+      })).toBeGreaterThan(0.01);
+    }
+    await expect(guest.locator('.shared-screen audio')).toHaveCount(0);
+    await button(mobile, 'Fullscreen shared screen').tap();
+    await button(mobile, 'Rotate shared screen').tap();
+    await expect(mobile.locator('video.share-rotated')).toBeVisible();
+    await button(mobile, 'Exit fullscreen').tap();
+    await expect(mobile.locator('.share-rotated')).toHaveCount(0);
+    await button(page, 'Fullscreen shared screen').click();
+    await expect(page.locator('.shared-screen:fullscreen')).toBeVisible();
+    await expect(video).toHaveJSProperty('controls', false);
+    await button(page, 'Exit fullscreen').click();
+    await expect(page.locator(':fullscreen')).toHaveCount(0);
+    await button(page, 'Stop screen sharing').click();
+    await expect(guest.locator('.shared-screen')).toHaveCount(0);
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, 'shareTrack').readyState)).toBe('ended');
+    await expect(button(guest, 'Request screen sharing')).toBeVisible();
+  } finally {
+    await mobile.close();
+    await guest.close();
+  }
+});
+
+test('host screen share supports late mobile viewers, native stop and paused return', async ({ page, browser }) => {
+  await fakeShare(page);
+  await enter(page, 'Host');
+  await addVideo(page, 'Movie');
+  const movie = page.locator('.player-screen video');
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.duration)).toBeGreaterThan(4);
+  await page.locator('.seek-bar').fill('2');
+  await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2);
+  await page.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expectSharedPixels(page);
+  const roomImage = await page.screenshot();
+  await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    Reflect.set(window, 'roomImage', image);
+  }, roomImage.toString('base64'));
+  await expect(page.locator('.screen-presenter')).toBeVisible();
+  await page.evaluate(() => Reflect.deleteProperty(window, 'roomImage'));
+  await page.locator('.screen-tools button').hover();
+  await page.waitForTimeout(1650);
+  await expect(page.locator('.screen-presenter')).toBeVisible();
+  for (const label of ['Room settings', 'Invite friends']) {
+    await page.getByRole('button', { name: label, exact: true }).first().click();
+    await expect(page.locator('.modal-backdrop')).toBeVisible();
+    await page.waitForTimeout(1650);
+    await expect(page.locator('.screen-presenter')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+    await expect(page.locator('.screen-presenter')).toBeVisible();
+  }
+  await expectSharedPixels(page);
+  const phone = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true });
+  try {
+    await phone.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      let block = true;
+      HTMLMediaElement.prototype.play = function () {
+        if (block && this instanceof HTMLAudioElement && this.closest('.shared-screen'))
+          return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'));
+        if (block && this instanceof HTMLVideoElement && this.closest('.shared-screen')) {
+          block = false;
+          this.autoplay = false;
+          this.pause();
+          return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'));
+        }
+        return play.call(this);
+      };
+    });
+    await enter(phone, 'Phone', page.url());
+    await expect(phone.locator('.room-account-button')).toBeInViewport({ ratio: 1 });
+    await phone.getByRole('button', { name: 'Play shared screen' }).tap();
+    await expect(phone.locator('.shared-screen audio')).toHaveJSProperty('paused', false);
+    const video = phone.locator('.shared-screen video');
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
+    await expectSharedPixels(phone);
+    const tools = phone.locator('.screen-tools');
+    await expect(tools).toHaveCSS('opacity', '1');
+    await expect(tools).toHaveCSS('opacity', '0', { timeout: 13000 });
+    await video.tap();
+    await expect(tools).toHaveCSS('opacity', '1');
+    await page.evaluate(() => {
+      const track = Reflect.get(window, 'shareTrack');
+      track.stop();
+      track.dispatchEvent(new Event('ended'));
+    });
+    for (const client of [page, phone]) {
+      const restored = client.locator('.player-screen video');
+      await expect.poll(() => restored.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(1.9);
+      expect(await restored.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+    }
+  } finally {
+    await phone.close();
+  }
+});

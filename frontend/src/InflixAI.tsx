@@ -9,6 +9,7 @@ import { generateUUID, socket } from './lib';
 
 type InflixAIProps = {
   open: boolean;
+  covered?: boolean;
   onClose: () => void;
   initialImage?: File | null;
   origin?: { x: number; y: number } | null;
@@ -221,6 +222,48 @@ function RetryButton({ retryAt = 0, disabled, retry }: {
   </button>;
 }
 
+const privateQuestions = [
+  'What’s a hidden gem?',
+  'What do you want to do?',
+  'Shall we have some fun?',
+  'Can you quiz me?',
+  'What fits my mood?',
+  'What’s on your mind?',
+  'What should I watch next?',
+  'What’s a quick watch?',
+  'Which villain am I?',
+  'What’s 2026’s best movie?',
+  'What’s worth a rewatch?',
+];
+
+const roomQuestions = [
+  'Who picks tonight?',
+  'What should we watch?',
+  'Can you host movie trivia?',
+  'Comedy or horror?',
+  'Can we play charades?',
+  'What’s a good double bill?',
+  'Can you settle our debate?',
+  'What’s our team name?',
+  'Can we play emoji trivia?',
+  'Which duo are we?',
+  'Can we invent an ending?',
+];
+
+const mobilePrivateQuestions = [
+  ['A cozy comedy?', 'Any hidden gems?'],
+  ['Quiz me?', 'Best of ’26?', 'Quick watch?'],
+  ['What’s my next watch?', 'What’s worth revisiting?'],
+  ['Which villain am I?', 'Best plot twist?'],
+];
+
+const mobileRoomQuestions = [
+  ['Who picks tonight?', 'Comedy or horror?'],
+  ['Movie quiz?', 'Which duo?', 'Charades?'],
+  ['Can we play a game?', 'Can we settle a debate?'],
+  ['Our team name?', 'New ending?'],
+];
+
 export default function InflixAI(props: InflixAIProps) {
   // Never reuse a previous participant's outbox or cached attachments.
   return <IzoConversation key={JSON.stringify([props.roomCode, props.identity.id])} {...props} />;
@@ -228,6 +271,7 @@ export default function InflixAI(props: InflixAIProps) {
 
 function IzoConversation({
   open,
+  covered,
   onClose,
   initialImage = null,
   origin = null,
@@ -240,10 +284,15 @@ function IzoConversation({
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches,
   );
   const [image, setImage] = useState<File | null>(initialImage);
-  const [prompt, setPrompt] = useState('');
+  const privateDraft = useState('');
+  const roomDraft = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const [sharedMode, setSharedMode] = useState(false);
+  const [prompt, setPrompt] = sharedMode ? roomDraft : privateDraft;
+  const questions = isMobile
+    ? (sharedMode ? mobileRoomQuestions : mobilePrivateQuestions)
+    : [sharedMode ? roomQuestions : privateQuestions];
   const [sharedLoading, setSharedLoading] = useState(false);
   const [modeToast, setModeToast] = useState('');
   const modeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -261,14 +310,13 @@ function IzoConversation({
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const surfaceRef = useRef<HTMLElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const objectUrl = useRef<string | null>(null);
   const sentImageUrls = useRef<string[]>([]);
   const attachmentUrls = useRef<Map<string, string>>(new Map());
   const attachmentRequests = useRef<Map<string, Promise<string | null>>>(new Map());
   const lastContextFile = useRef<File | null>(initialImage);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeFallbackMs = 500;
+  const closeFallbackMs = 580;
 
   const loadAttachmentUrl = (attachmentId: string, mode: 'private' | 'shared') => {
     const cacheKey = `${mode}:${attachmentId}`;
@@ -325,7 +373,7 @@ function IzoConversation({
 
     const frame = requestAnimationFrame(() => {
       const container = messagesContainerRef.current;
-      if (container) container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
+      if (container) container.scrollTo({ top: messages.length ? container.scrollHeight : 0, behavior: 'auto' });
     });
 
     return () => cancelAnimationFrame(frame);
@@ -824,6 +872,7 @@ const submit = async (questionOverride?: string, retry?: Message) => {
 const switchAiMode = () => {
   if (loading) return;
   const nextShared = !sharedMode;
+  shouldAutoScroll.current = true;
 
   if (sharedMode) {
   setSharedMode(false);
@@ -1021,7 +1070,8 @@ const switchAiMode = () => {
     );
   };
 
-  if (!mounted) return null;
+  // Suppress the mobile portal during a direct switch without losing the conversation.
+  if (!mounted || covered) return null;
 
   const x = origin?.x != null ? origin.x : (isMobile ? window.innerWidth / 2 : 28);
   const y = isMobile ? (origin?.y ?? window.innerHeight / 2) - mobileBounds.top : (origin?.y ?? 28);
@@ -1111,8 +1161,14 @@ const switchAiMode = () => {
                   <h2>Ask anything.</h2>
                   <p>Curious about a scene, a character or something you spotted? Bring it here.</p>
                   <div className="inflix-ai-suggestions">
-                    {['Who is this character?', 'What is happening in this scene?', 'Where was this filmed?'].map((suggestion) => (
-                      <button key={suggestion} type="button" onClick={() => setPrompt(suggestion)}>{suggestion}</button>
+                    {questions.map(group => (
+                      <div className="inflix-ai-prompt-group" key={group[0]}>
+                        {group.map(suggestion => (
+                          <button key={suggestion} type="button" onClick={() => setPrompt(suggestion)}>
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -1146,7 +1202,6 @@ const switchAiMode = () => {
               ))}
 
               {loading && <div className="inflix-ai-assistant-message">IZO is thinking...</div>}
-              <div ref={messagesEndRef} aria-hidden="true" />
             </div>
 
             <div className={`chat-composer-wrap inflix-ai-composer-wrap${image && objectUrl.current ? ' has-pending-image' : ''}`}>

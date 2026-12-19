@@ -8,7 +8,7 @@ import {
 } from './install';
 
 type Props = {
-  placement: 'floating' | 'navbar';
+  placement: 'floating' | 'navbar' | 'menu';
   dismissible?: boolean;
   animated?: boolean;
 };
@@ -47,6 +47,18 @@ export default function InstallPill({
     snapshot.manual === 'ios'
       ? 'Open the Share menu in Safari, then choose “Add to Home Screen”.'
       : 'In Safari, open the File menu and choose “Add to Dock”.';
+
+  if (placement === 'menu') {
+    return (
+      <>
+        <button type="button" className="room-install" role="menuitem" onClick={handleInstall}>
+          <Download size={16} />
+          Install INFLIX
+        </button>
+        {showHelp && <p className="room-install" role="status">{helpText}</p>}
+      </>
+    );
+  }
 
   if (placement === 'navbar') {
     return (

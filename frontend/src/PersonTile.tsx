@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Crown, Mic, MicOff } from 'lucide-react';
 import { colorFor, initials } from './lib';
 import type { Person } from './types';
+export function ProfilePhoto({ name, url }: { name: string; url?: string | null }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  if (!url || url === failedUrl) return <>{initials(name)}</>;
+  return <img className="room-profile-photo" src={url} alt="" referrerPolicy="no-referrer"
+    onError={() => setFailedUrl(url)} />;
+}
+
 export default function PersonTile({
   person,
   stream,
@@ -10,6 +17,8 @@ export default function PersonTile({
   speakers,
   failed,
   silent = false,
+  focused,
+  onFocusTile,
 }: {
   person: Person;
   stream?: MediaStream | null;
@@ -19,6 +28,8 @@ export default function PersonTile({
   failed?: boolean;
   // A second view of someone (e.g. the Video tab) plays no sound, so nobody is heard twice.
   silent?: boolean;
+  focused?: boolean;
+  onFocusTile?: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -82,7 +93,7 @@ export default function PersonTile({
   }, [stream, person.mic]);
   return (
     <div
-      className={`person-tile ${colorFor(person.name)} ${speaking ? 'speaking' : ''} ${!person.online ? 'offline' : ''}`}
+      className={`person-tile ${focused ? 'focused' : ''} ${colorFor(person.name)} ${speaking ? 'speaking' : ''} ${!person.online ? 'offline' : ''}`}
     >
       <video
         ref={video}
@@ -92,7 +103,18 @@ export default function PersonTile({
         className={`${person.camera && stream ? 'has-camera' : ''} ${me ? 'mirrored' : ''}`}
       />
       {!silent && <audio ref={audio} autoPlay muted={!speakers} />}
-      {(!person.camera || !stream) && <span className="tile-avatar">{initials(person.name)}</span>}
+      {silent && (!person.camera || !stream) && (
+        <span className="tile-avatar"><ProfilePhoto name={person.name} url={person.avatarUrl} /></span>
+      )}
+      {onFocusTile && (
+        <button
+          type="button"
+          className="tile-focus"
+          aria-label={focused ? 'Show all videos' : `Enlarge ${person.name}`}
+          aria-pressed={focused}
+          onClick={onFocusTile}
+        />
+      )}
       <span className="tile-top">
         {host && <Crown size={13} />}
         {!person.online
@@ -100,8 +122,8 @@ export default function PersonTile({
           : failed
             ? 'Call reconnecting…'
             : person.inCall
-              ? speaking
-                ? 'Speaking'
+              ? silent && person.camera
+                ? <><span className="tile-live-dot" aria-hidden="true" />Live</>
                 : 'In the call'
               : 'Watching'}
       </span>
@@ -109,6 +131,7 @@ export default function PersonTile({
         <span>
           {person.name}
           {me && <small> (you)</small>}
+          {speaking && <span className="equalizer" aria-label="Speaking"><i /><i /><i /></span>}
         </span>
         {person.mic ? <Mic size={13} /> : <MicOff size={13} />}
       </div>

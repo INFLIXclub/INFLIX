@@ -1,8 +1,13 @@
+import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
 import { deleteUploads, droppedUploads } from './uploads.js';
 import { cleanupAiRoom } from './ai/cleanup.js';
+
+// Only allow Google account photo hosts, never arbitrary remote images.
+export const avatarSchema = z.string().max(2048).url()
+  .regex(/^https:\/\/lh\d+\.googleusercontent\.com\//i).nullable();
 
 const identity = z.object({
   id: z.string().uuid(),
@@ -67,6 +72,77 @@ export const fileSignalSchema = z.object({
     .optional(),
   candidate: z.record(z.unknown()).optional(),
 });
+// A share belongs to the current socket's participant record. Rejoining replaces
+// that record, so an old capture cannot be published by a new connection.
+function roomPeople(room) {
+  return room.people instanceof Map ? [...room.people.values()] : Object.values(room.people);
+}
+
+export function screenOwner(room) {
+  return roomPeople(room).find(person => person.online && person.screenId);
+}
+
+export function applySettings(room, input) {
+  Object.assign(room, input);
+  if (input.screenRequests === false) {
+    for (const person of roomPeople(room)) delete person.screenPermission;
+  }
+}
+
+export function screenPermission(room, person, data) {
+  const { action, id } = z.object({
+    action: z.enum(['request', 'cancel', 'allow', 'decline']),
+    id: z.string().uuid().optional(),
+  }).parse(data);
+  if (action === 'cancel') {
+    delete person.screenPermission;
+    return;
+  }
+  if (room.screenRequests !== true) throw new Error('The host disabled screen sharing requests.');
+  if (screenOwner(room)) throw new Error('Someone is already sharing.');
+  if (action === 'request') {
+    if (person.id !== room.hostId && person.screenPermission !== 'approved')
+      person.screenPermission = 'pending';
+    return;
+  }
+  if (person.id !== room.hostId) throw new Error(deniedMessage('host'));
+  const guest = roomPeople(room).find(p => p.id === id && p.online);
+  if (guest?.screenPermission !== 'pending') throw new Error('This request is no longer active.');
+  guest.screenPermission = action === 'allow' ? 'approved' : 'declined';
+}
+
+export function updateScreen(room, person, data) {
+  const { id, active } = z.object({ id: z.string().uuid(), active: z.boolean() }).parse(data);
+  const owner = screenOwner(room);
+  if (!active) {
+    if (owner?.screenId !== id || (owner.id !== person.id && room.hostId !== person.id))
+      throw new Error('Only the presenter or host can stop this share.');
+    delete owner.screenId;
+    return;
+  }
+  if (room.hostId !== person.id && (room.screenRequests !== true || person.screenPermission !== 'approved'))
+    throw new Error('Ask the host before sharing your screen.');
+  if (owner) throw new Error('Someone is already sharing.');
+  if (room.playback.playing) {
+    const now = Date.now();
+    room.playback = { ...room.playback, position: positionAt(room.playback, now), playing: false, updatedAt: now };
+  }
+  for (const member of roomPeople(room)) delete member.screenPermission;
+  person.screenId = id;
+}
+
+export function relayScreen(io, room, from, data) {
+  const { to, screenId, ...signal } = fileSignalSchema.extend({ screenId: z.string().uuid() }).parse(data);
+  const owner = screenOwner(room);
+  const target = room.people instanceof Map ? room.people.get(to) : room.people[to];
+  const source = signal.role === 'source';
+  if (!target?.online || from === to || owner?.screenId !== screenId ||
+      owner.id !== (source ? from : to) ||
+      (signal.description && signal.description.type !== (source ? 'offer' : 'answer')))
+    throw new Error('This screen share is no longer available.');
+  io.to(target.socketId).emit('screen:signal', { from, screenId, ...signal });
+}
+
 /**
  * Whether a person may do something that needs 'host', 'control' (playback and queue order) or 'add'
  * (adding to the queue). The host can do everything; the host can hand out queue access per person,
@@ -276,6 +352,7 @@ export function attachRooms(
         hostId: input.identity.id,
         locked: false,
         everyoneControls: false,
+        screenRequests: false,
         queueAccess: [],
         people: new Map(),
         banned: new Set(),
@@ -301,6 +378,12 @@ export function attachRooms(
       socket.data = {};
       remove(room, id);
     });
+    event('room:avatar', (data) => {
+      const room = current();
+      room.people.get(socket.data.personId).avatarUrl = avatarSchema.parse(data?.avatarUrl);
+      broadcast(room);
+    });
+
     event('room:rename', (data) => {
       const room = current();
       room.people.get(socket.data.personId).name = identity.shape.name.parse(data?.name);
@@ -313,10 +396,11 @@ export function attachRooms(
         .object({
           locked: z.boolean().optional(),
           everyoneControls: z.boolean().optional(),
+          screenRequests: z.boolean().optional(),
           name: z.string().trim().min(1).max(48).optional(),
         })
         .parse(data);
-      Object.assign(room, input);
+      applySettings(room, input);
       broadcast(room);
     });
     event('room:transfer', (data) => {
@@ -370,14 +454,9 @@ export function attachRooms(
     });
     event('reaction:send', (data) => {
       const room = current();
-      const { emoji } = z
-        .object({ emoji: z.enum(['❤️', '😂', '🔥', '👏', '🍿', '✨']) })
-        .parse(data);
-      io.to(room.code).emit('reaction', {
-        emoji,
-        name: room.people.get(socket.data.personId).name,
-        id: randomUUID(),
-      });
+      const personId = socket.data.personId;
+      const person = room.people.get(personId);
+      io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
     event('media:poster', async (data) => queuePoster(await current(), data?.id));
     event('media:add', (data) => {
@@ -393,6 +472,7 @@ export function attachRooms(
     });
     event('media:select', (data) => {
       const room = current('control');
+      if (screenOwner(room)) throw new Error('Stop sharing before changing the current video.');
       const { id } = idSchema.parse(data);
       if (!room.playlist.some((m) => m.id === id))
         throw new Error('That item is no longer in the queue.');
@@ -402,6 +482,7 @@ export function attachRooms(
     });
     event('media:remove', (data) => {
       const room = current('control');
+      if (screenOwner(room) && room.currentId === data?.id) throw new Error('Stop sharing before changing the current video.');
       const { id } = idSchema.parse(data);
       const before = room.playlist;
       room.playlist = room.playlist.filter((m) => m.id !== id);
@@ -414,6 +495,7 @@ export function attachRooms(
     });
     event('playback:update', (data) => {
       const room = current('control');
+      if (screenOwner(room)) throw new Error('Stop screen sharing before resuming playback.');
       const input = z
         .object({
           mediaId: z.string().uuid(),
@@ -471,6 +553,19 @@ export function attachRooms(
         candidate: input.candidate,
       });
     });
+    event('screen:permission', (data) => {
+      const room = current();
+      screenPermission(room, room.people.get(socket.data.personId), data);
+      broadcast(room);
+    });
+    event('screen:set', (data) => {
+      const room = current();
+      updateScreen(room, room.people.get(socket.data.personId), data);
+      broadcast(room);
+    });
+    event('screen:signal', (data) => {
+      relayScreen(io, current(), socket.data.personId, data);
+    });
     event('file:signal', (data) => {
       const room = current();
       const { to, ...signal } = fileSignalSchema.parse(data);
@@ -485,6 +580,8 @@ export function attachRooms(
         person = room?.people.get(socket.data.personId);
       if (!person || person.socketId !== socket.id) return;
       // Call status is kept: the call is peer-to-peer and survives a brief reconnect.
+      delete person.screenId;
+      delete person.screenPermission;
       person.online = false;
       person.timer = setTimeout(() => remove(room, person.id), graceMs);
       person.timer.unref();

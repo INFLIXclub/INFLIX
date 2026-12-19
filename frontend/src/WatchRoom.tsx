@@ -1,8 +1,11 @@
 import "./WatchRoom.css";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import WorldButton from './world/WorldButton';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  ChevronRight,
+  ChevronUp,
   Copy,
   Crown,
   Film,
@@ -10,12 +13,14 @@ import {
   ListMusic,
   ListPlus,
   LoaderCircle,
+  LogIn,
   LogOut,
   PhoneOff,
   MessageCircle,
   Mic,
   MicOff,
-  MoreHorizontal,
+  LockKeyhole,
+  ChevronDown,
   Orbit,
   Music2,
   Plus,
@@ -33,18 +38,20 @@ import {
   X,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
-import { colorFor, initials, request, socket } from './lib';
+import { colorFor, request } from './lib';
 import type { Identity, Room } from './types';
 import Player from './Player';
+import { ScreenStage, useScreenShare } from './ScreenShare';
 import FullscreenChat from './FullscreenChat';
 import NoticeStack, { askNotifications, systemNotify, type Notice } from './Notices';
-import PersonTile from './PersonTile';
+import PersonTile, { ProfilePhoto } from './PersonTile';
 import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
 import { embedFor, isSyncedEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
 import { chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
+import { quickReactions, extraReactions } from './ReactionBurst';
 import InstallPill from './InstallPill';
 
 // The four companion panels. Chat is open on arrival, beside the movie; the dock or the
@@ -120,6 +127,8 @@ function QueueFrame({ url }: { url: string }) {
   return src ? <canvas key={src} ref={canvas} width={168} height={94} aria-hidden="true" /> : null;
 }
 
+const WorldPanel = lazy(() => import('./world/WorldPanel'));
+
 type AccountUser = {
   id: string;
   email: string;
@@ -147,7 +156,7 @@ export default function WatchRoom({
   askLeave: number;
   onShare: () => void;
   onLeave: () => Promise<void>;
-  notify: (message: string) => void;
+  notify: (message: string, kind?: 'success') => void;
   authUser: AccountUser | null;
   onAuth: (mode: 'login' | 'signup') => void;
   authOpen: boolean;
@@ -158,6 +167,24 @@ export default function WatchRoom({
   const canControl = connected && (isHost || room.everyoneControls);
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
   const [panel, setPanel] = useState<PanelId | null>(null);
+
+  const [worldOpen, setWorldOpen] = useState(false);
+  const worldButton = useRef<HTMLButtonElement>(null);
+
+  function toggleWorld() {
+    if (!worldOpen && matchMedia('(max-width: 640px)').matches) setPanel(null);
+    setWorldOpen(!worldOpen);
+  }
+
+  // The phone drawer and World both need the full space beneath the header.
+  useEffect(() => {
+    if (!panel || !worldOpen) return;
+    const phone = matchMedia('(max-width: 640px)');
+    const reconcile = () => { if (phone.matches) setWorldOpen(false); };
+    reconcile();
+    phone.addEventListener('change', reconcile);
+    return () => phone.removeEventListener('change', reconcile);
+  }, [panel, worldOpen]);
 
   // Track the mobile keyboard independently from the room grid. The room uses
   // 100svh so the player remains stationary; only the drawer becomes an overlay.
@@ -264,9 +291,9 @@ export default function WatchRoom({
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const [adultOk, setAdultOk] = useState(false);
-  const [showReactions, setShowReactions] = useState(false);
+  const [picker, setPicker] = useState<'closed' | 'quick' | 'expanded'>('closed');
+  useEffect(() => { setPicker('closed'); }, [panel]);
   const [speakers, setSpeakers] = useState(true);
-  const [reactions, setReactions] = useState<{ id: string; emoji: string; name: string }[]>([]);
   const isYouTubeLink = !!youtubeId(mediaUrl.trim());
   // Plays in the site's own embedded player.
   const linkEmbed = embedFor(mediaUrl.trim());
@@ -291,8 +318,15 @@ export default function WatchRoom({
       controller.abort();
     };
   }, [mediaUrl]);
-  const chatEnd = useRef<HTMLDivElement>(null);
+  const chatList = useRef<HTMLDivElement>(null);
   const call = useCall(identity.id, room.participants, notify);
+  const screen = useScreenShare(room, identity.id, notify);
+  const allowRequests = room.screenRequests === true;
+  const applicant = isHost && allowRequests && room.participants.find(p =>
+    p.online && p.id !== identity.id && p.screenPermission === 'pending');
+
+  const decide = (choice: string, id?: string) =>
+    action('screen:permission', { action: choice, id });
   const joinCall = () => {
     askNotifications();
     void call.toggleMic();
@@ -301,6 +335,18 @@ export default function WatchRoom({
   joinCallRef.current = joinCall;
   // Pop-ups for a new message while the chat is out of sight, and for friends on the call.
   const [notices, setNotices] = useState<Notice[]>([]);
+  const requestId = applicant ? applicant.id : null;
+  const requestName = applicant ? applicant.name : '';
+  useEffect(() => {
+    if (requestId) systemNotify('Screen sharing request', requestName + ' wants to share their screen.', 'screen-' + requestId);
+  }, [requestId, requestName]);
+  const roomNotices: Notice[] = applicant ? [{
+    id: 'screen-' + applicant.id,
+    kind: 'screen',
+    title: applicant.name,
+    text: 'Wants to share their screen',
+    decide: allow => decide(allow ? 'allow' : 'decline', applicant.id),
+  }, ...notices] : notices;
   const noticeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const dismiss = useCallback((id: string) => {
     clearTimeout(noticeTimers.current.get(id));
@@ -323,6 +369,9 @@ export default function WatchRoom({
     return () => timers.forEach(clearTimeout);
   }, []);
   const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (screen.owner) setFullscreen(false);
+  }, [screen.owner]);
   const chatVisible = !fullscreen && panel === 'chat';
   const chatVisibleRef = useRef(chatVisible);
   chatVisibleRef.current = chatVisible;
@@ -395,37 +444,28 @@ export default function WatchRoom({
   }, [callerIds]);
   // Once they're on the call themselves, there's nothing to join.
   useEffect(() => {
-    if (call.inCall) setNotices((shown) => shown.filter((n) => !n.action));
+    if (call.inCall) setNotices((shown) => shown.filter((n) => n.kind !== 'call' || !n.action));
   }, [call.inCall]);
   // Back was pressed: ask before leaving (the movie and the call keep going meanwhile).
   useEffect(() => {
     if (askLeave) setModal('leave');
   }, [askLeave]);
-  useWakeLock((!!room.currentId && room.playback.playing) || call.inCall);
+  useWakeLock(!!screen.owner || (!!room.currentId && room.playback.playing) || call.inCall);
   const closeModal = useCallback(() => {
     setModal(null);
     setFormError('');
   }, []);
   const online = room.participants.filter((p) => p.online).length;
-  useEffect(() => {
-    chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [room.messages.length, panel]);
-  useEffect(() => {
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-    const react = (reaction: { id: string; emoji: string; name: string }) => {
-      setReactions((previous) => [...previous.slice(-8), reaction]);
-      const timer = setTimeout(() => {
-        setReactions((previous) => previous.filter((r) => r.id !== reaction.id));
-        timers.delete(timer);
-      }, 3500);
-      timers.add(timer);
-    };
-    socket.on('reaction', react);
-    return () => {
-      socket.off('reaction', react);
-      timers.forEach(clearTimeout);
-    };
-  }, []);
+  useLayoutEffect(() => {
+    const list = chatList.current;
+    if (!chatVisible || !list) return;
+    const showLatest = () => list.scrollTo({ top: list.scrollHeight, behavior: 'instant' });
+    showLatest();
+    // Keep the newest message visible as the drawer settles.
+    const observer = new ResizeObserver(showLatest);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [chatVisible, room.messages.at(-1)?.id]);
   // Escape steps out of the panel — but never out from under an open dialog, never while the
   // movie owns the whole window, never while someone is typing in a field, and an open
   // person menu closes first.
@@ -433,15 +473,25 @@ export default function WatchRoom({
     if (!panel) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || modal !== null || fullscreen) return;
+      if (picker !== 'closed') return setPicker('closed');
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const menu = document.querySelector('.person-menu[open]');
       if (menu) return menu.removeAttribute('open');
       setPanel(null);
     };
+    const dismiss = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.emoji-picker, .reaction-toggle')) setPicker('closed');
+      const menu = document.querySelector('.person-menu[open]');
+      if (menu && !menu.contains(event.target as Node)) menu.removeAttribute('open');
+    };
+    document.addEventListener('pointerdown', dismiss);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [panel, modal, fullscreen]);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [panel, modal, fullscreen, picker]);
   // The header's "more" menu on small screens. It opens under its button and closes on a tap
   // elsewhere, on Escape, or when the window changes size. It is drawn on the page itself, so
   // the header can never clip it.
@@ -685,6 +735,23 @@ async function handleAccountLogout() {
       return false;
     }
   }
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const videoGrid = useRef<HTMLDivElement>(null);
+  const reactionButton = (emoji: string) => (
+    <button key={emoji} type="button" aria-label={`React ${emoji}`} onClick={() => {
+      void action('reaction:send', { emoji });
+      setPicker('closed');
+    }}>{emoji}</button>
+  );
+  const participants = new Map(room.participants.map(person => [person.id, person]));
+  const focused = focusedId && participants.size > 1 ? participants.get(focusedId) : null;
+  useEffect(() => {
+    if (!focused && focusedId) setFocusedId(null);
+  }, [focused, focusedId]);
+  function toggleTile(id: string) {
+    setFocusedId(current => current === id ? null : id);
+    if (videoGrid.current) videoGrid.current.scrollTop = 0;
+  }
   const tile = (person: (typeof room.participants)[number], silent = false) => (
     <PersonTile
       key={person.id}
@@ -695,6 +762,8 @@ async function handleAccountLogout() {
       speakers={speakers}
       failed={call.failedPeers.includes(person.id)}
       silent={silent}
+      focused={silent && focused?.id === person.id}
+      onFocusTile={silent && participants.size > 1 ? () => toggleTile(person.id) : undefined}
     />
   );
   async function send(event: React.FormEvent) {
@@ -727,7 +796,7 @@ async function handleAccountLogout() {
       closeModal();
       setPanel('queue');
       queueList.current?.scrollTo({ top: 0 });
-      notify('Added to your shared queue.');
+      notify('Added to your shared queue.', 'success');
     } catch (e) {
       setFormError((e as Error).message);
     } finally {
@@ -751,20 +820,9 @@ async function handleAccountLogout() {
   };
   return (
     <div inert={authOpen} className={`watch-app ${panel ? 'with-panel' : ''}`}>
-      {/* Watch rooms are built for real screens. A window too small to be usable gets a
-          quiet notice while the room itself stays connected underneath — widen the window
-          and the cinema is exactly where you left it. */}
-      <div className="desktop-gate" role="status">
-        <span className="gate-mark">INFLIX</span>
-        <h2>Made for bigger screens.</h2>
-        <p>
-          Watch rooms are designed for the whole view. Open INFLIX in a wider window to settle
-          in — the movie is worth it.
-        </p>
-      </div>
       <header className="room-header">
         <Brand flat onClick={() => setModal('leave')} />
-        <span className="header-separator" aria-hidden="true" />
+        <ChevronRight strokeWidth={1.6} className="header-separator" aria-hidden="true" />
         <div className="room-heading">
           <span>{room.name}</span>
           <small>
@@ -777,18 +835,40 @@ async function handleAccountLogout() {
           <button
             className="room-code"
             onClick={async () => {
+              if (room.locked) return notify('The host has locked the room.');
               try {
                 await navigator.clipboard.writeText(room.code);
-                notify('Room code copied.');
+                notify('Room code copied.', 'success');
               } catch {
                 onShare();
               }
             }}
-            title="Copy room code"
+            title={room.locked ? 'The host has locked the room.' : 'Copy room code'}
+            aria-label={room.locked ? `Room locked. Room code ${room.code}` : undefined}
           >
             {room.code}
-            <Copy size={13} />
+            {room.locked
+              ? <LockKeyhole className="room-code-lock" size={13} strokeWidth={2.5} aria-hidden="true" />
+              : <Copy className="room-code-copy" size={13} aria-hidden="true" />}
           </button>
+          {(isHost || allowRequests) && (
+            <button
+              className={`icon-button screen-trigger ${screen.owner || screen.permission === 'approved' ? 'active' : ''}`}
+              onClick={() => void screen.toggle()}
+              disabled={!connected || screen.busy}
+              aria-label={screen.label}
+              title={screen.label}
+            >
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+                strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2.25" y="3.5" width="19.5" height="14.5" rx="3.75" />
+                {screen.owner && screen.canStop
+                  ? <rect x="9" y="7.75" width="6" height="6" rx="1" fill="currentColor" />
+                  : <path d="M12 14V7.5m-3.25 3.25L12 7.5l3.25 3.25" />}
+                <path d="M8.5 21h7" />
+              </svg>
+            </button>
+          )}
           <button
             className="icon-button header-action"
             onClick={onShare}
@@ -825,7 +905,7 @@ async function handleAccountLogout() {
           {!authUser ? (
             <div
               className="room-guest-account"
-              onPointerEnter={e => { if (e.pointerType === 'mouse') setAccountMenuOpen(true); }}
+              onPointerEnter={e => { if (e.pointerType === 'mouse' && matchMedia('(hover: hover)').matches) setAccountMenuOpen(true); }}
               onPointerLeave={e => {
                 if (e.pointerType === 'mouse' && !accountMenuRef.current?.contains(document.activeElement))
                   closeAccountMenu();
@@ -842,46 +922,130 @@ async function handleAccountLogout() {
                 <User size={18} />
               </button>
               {accountMenuOpen && (
-                <div className="room-guest-options" ref={accountMenuRef}>
-                  <button onClick={() => { closeAccountMenu(); onAuth('login'); }}>Sign in</button>
-                  <button className="room-leave-action" onClick={confirmLeave}>Leave room</button>
+                <div className="account-menu room-guest-options" ref={accountMenuRef}>
+                  <div className="account-menu-profile">
+                    <span><User size={20} /></span>
+                    <div><strong>{identity.name}</strong><small>Guest</small></div>
+                  </div>
+                  <button onClick={() => { closeAccountMenu(); onAuth('login'); }}><LogIn size={16} />Sign in</button>
+                  <InstallPill placement="menu" />
+                  <button className="room-leave-action" onClick={confirmLeave}><ArrowRight size={16} />Leave room</button>
                 </div>
               )}
             </div>
           ) : (
-            <button
-              ref={accountButtonRef}
-              type="button"
-              className="room-account-button"
-              aria-label="Account menu"
-              aria-haspopup="menu"
-              aria-expanded={accountMenuOpen}
-              onClick={() => {
-                setAccountMenuOpen((open) => !open);
-                setAccountError('');
-              }}
-            >
-              {authUser.avatarUrl ? (
-                <img
-                  src={authUser.avatarUrl}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <span>
-                  {(authUser.displayName || 'INFLIX user')
-                    .charAt(0)
-                    .toUpperCase()}
-                </span>
+            <div className="room-account-anchor">
+              <button
+                ref={accountButtonRef}
+                type="button"
+                className="room-account-button"
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                onClick={() => {
+                  setAccountMenuOpen((open) => !open);
+                  setAccountError('');
+                }}
+              >
+                {authUser.avatarUrl ? (
+                  <img
+                    src={authUser.avatarUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span>
+                    {(authUser.displayName || 'INFLIX user')
+                      .charAt(0)
+                      .toUpperCase()}
+                  </span>
+                )}
+              </button>
+              {accountMenuOpen && (
+                <div
+                  className="account-menu"
+                  role="menu"
+                  ref={accountMenuRef}
+                >
+                  <div className="account-menu-profile">
+                    {authUser.avatarUrl ? (
+                      <img
+                        src={authUser.avatarUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span>
+                        {(authUser.displayName || 'INFLIX user')
+                          .charAt(0)
+                          .toUpperCase()}
+                      </span>
+                    )}
+
+                    <div>
+                      <strong>{authUser.displayName || 'INFLIX user'}</strong>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setNameDraft(authUser.displayName || '');
+                      setAccountError('');
+                      setNameDialogOpen(true);
+                      closeAccountMenu();
+                    }}
+                  >
+                    <User size={16} />
+                    Change name
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="account-menu-logout"
+                    disabled={accountBusy}
+                    onClick={() => {
+                      closeAccountMenu();
+                      setAccountError('');
+                      setLogoutConfirmOpen(true);
+                    }}
+                  >
+                    <LogOut size={16} />
+                    Log out
+                  </button>
+
+                  <InstallPill placement="menu" />
+
+                  <button type="button" role="menuitem" className="room-leave-action" onClick={confirmLeave}>
+                    <ArrowRight size={16} />
+                    Leave room
+                  </button>
+
+                  {accountError && (
+                    <p className="account-menu-error">{accountError}</p>
+                  )}
+                </div>
               )}
-            </button>
+            </div>
           )}
         </div>
       </header>
+      {accountMenuOpen && <div className="account-menu-backdrop" aria-hidden="true" />}
       {!connected && (
         <div className="connection-banner" role="status">
           <LoaderCircle className="spin" size={15} />
-          Reconnecting… Your seat is saved. Playback will catch up when you’re back.
+          Reconnecting…<span>Your seat is saved.</span>
+        </div>
+      )}
+      {!isHost && !screen.owner && screen.permission && (
+        <div className="share-prompt" role="status">
+          <span>{screen.permission === 'approved' ? 'Screen sharing approved'
+            : screen.permission === 'pending' ? 'Waiting for host approval' : 'Host declined screen sharing'}</span>
+          <button onClick={() => decide('cancel')}>{screen.permission === 'declined' ? 'Dismiss' : 'Cancel'}</button>
+          {screen.permission === 'approved' &&
+            <button className="share-allow" disabled={screen.busy} onClick={screen.toggle}>Choose screen</button>}
         </div>
       )}
       <main className="watch-stage">
@@ -891,7 +1055,11 @@ async function handleAccountLogout() {
         <div className="call-audio-anchors" aria-hidden="true">
           {room.participants.map((person) => tile(person))}
         </div>
-        <Player
+        {screen.owner ? (
+          <ScreenStage key={screen.owner.screenId} owner={screen.owner} people={room.participants}
+            local={screen.owner.id === identity.id ? screen.stream : undefined}
+            stop={screen.canStop ? screen.toggle : undefined} />
+        ) : <Player
           room={room}
           meId={identity.id}
           identity={identity}
@@ -902,20 +1070,34 @@ async function handleAccountLogout() {
           notify={notify}
           onFullscreen={setFullscreen}
           roomPanel={panel}
+          worldOpen={worldOpen}
           onReveal={loadPoster}
           overlay={
             <FullscreenChat
-              notices={notices}
+              notices={roomNotices}
               dismiss={dismiss}
               messages={room.messages}
               meId={identity.id}
               connected={connected}
-              reactions={reactions}
               onSend={sendText}
               onReact={(emoji) => void action('reaction:send', { emoji })}
             />
           }
-        />
+        />}
+        {worldOpen && (
+          <Suspense fallback={<div className="world-loading" role="status">Opening World…</div>}>
+            <WorldPanel
+              key={room.code}
+              accountId={authUser?.id}
+              authOpen={authOpen}
+              signIn={() => onAuth('login')}
+              close={() => {
+                setWorldOpen(false);
+                worldButton.current?.focus();
+              }}
+            />
+          </Suspense>
+        )}
       </main>
       {/* One companion panel at a time, docked beside the movie. It stays
           mounted once opened, so switching panels never disturbs playback. */}
@@ -985,7 +1167,7 @@ async function handleAccountLogout() {
           </div>
           {view === 'chat' && (
             <div className="chat-panel" role="tabpanel">
-              <div className="chat-messages" aria-live="polite" aria-relevant="additions">
+              <div ref={chatList} className="chat-messages" aria-live="polite" aria-relevant="additions">
                 {room.messages.map((message) =>
                   message.system ? (
                     <div className="system-message" key={message.id}>
@@ -998,7 +1180,7 @@ async function handleAccountLogout() {
                       key={message.id}
                     >
                       <span className={`message-avatar ${colorFor(message.name)}`}>
-                        {initials(message.name)}
+                        <ProfilePhoto name={message.name} url={participants.get(message.personId ?? '')?.avatarUrl} />
                       </span>
                       <div>
                         {message.personId !== identity.id && (
@@ -1017,23 +1199,21 @@ async function handleAccountLogout() {
                     </div>
                   ),
                 )}
-                <div ref={chatEnd} />
               </div>
               <div className="chat-composer-wrap">
-                {showReactions && (
-                  <div className="emoji-picker">
-                    {['❤️', '😂', '🔥', '👏', '🍿', '✨'].map((emoji) => (
-                      <button
-                        key={emoji}
-                        onClick={() => {
-                          void action('reaction:send', { emoji });
-                          setShowReactions(false);
-                        }}
-                        aria-label={`React ${emoji}`}
-                      >
-                        {emoji}
+                {picker !== 'closed' && (
+                  <div className="emoji-picker" data-expanded={picker === 'expanded'}>
+                    <div className="extra-reactions" inert={picker !== 'expanded'}>
+                      {extraReactions.map(reactionButton)}
+                    </div>
+                    <div className="quick-reactions">
+                      {quickReactions.map(reactionButton)}
+                      <button type="button" aria-label={picker === 'expanded' ? 'Fewer emojis' : 'More emojis'}
+                        aria-expanded={picker === 'expanded'}
+                        onClick={() => setPicker(picker === 'expanded' ? 'quick' : 'expanded')}>
+                        <ChevronUp size={16} />
                       </button>
-                    ))}
+                    </div>
                   </div>
                 )}
                 <form className="chat-composer" onSubmit={send}>
@@ -1046,11 +1226,11 @@ async function handleAccountLogout() {
                     disabled={!connected}
                   />
                   <button
-                    className="icon-button"
+                    className="icon-button reaction-toggle"
                     type="button"
-                    onClick={() => setShowReactions(!showReactions)}
+                    onClick={() => setPicker(picker === 'closed' ? 'quick' : 'closed')}
                     aria-label="Send a reaction"
-                    aria-expanded={showReactions}
+                    aria-expanded={picker !== 'closed'}
                   >
                     <Smile size={19} />
                   </button>
@@ -1069,11 +1249,13 @@ async function handleAccountLogout() {
           {view === 'video' && (
             // Friends' cameras beside the movie. Their sound already plays from
             // the room's hidden anchors, so these tiles stay silent.
-            <div
-              className={`video-panel ${room.participants.length <= 3 ? 'compact-roster' : ''}`}
-              role="tabpanel"
-            >
-              {room.participants.map((person) => tile(person, true))}
+            <div className="video-panel" role="tabpanel">
+              <div
+                ref={videoGrid}
+                className={`video-grid ${focused ? 'has-focus' : participants.size <= 3 ? 'compact-roster' : ''}`}
+              >
+                {room.participants.map((person) => tile(person, true))}
+              </div>
               {!call.inCall && (
                 <p className="video-panel-note">
                   Join the call to see and hear each other while you watch.
@@ -1187,32 +1369,32 @@ async function handleAccountLogout() {
             <div className="participants-panel" role="tabpanel">
               <div className="panel-title">
                 <div>
-                  <h3>Good company</h3>
-                  <p>{online} people joined</p>
+                  <h3>{room.name}</h3>
+                  <p>{online} {online === 1 ? 'person' : 'people'} online{room.participants.length > online && ` · ${room.participants.length - online} reconnecting`}</p>
                 </div>
                 <button className="icon-button" onClick={onShare} aria-label="Invite friends">
                   <UserPlus size={20} />
                 </button>
               </div>
-              {room.participants.map((person) => (
+              {[...room.participants]
+                .sort((a, b) => Number(b.id === room.hostId) - Number(a.id === room.hostId))
+                .map((person) => (
                 <div className="participant-row" key={person.id}>
                   <span className={`message-avatar ${colorFor(person.name)}`}>
-                    {initials(person.name)}
+                    <ProfilePhoto name={person.name} url={person.avatarUrl} />
                     <i className={person.online ? 'online' : ''} />
                   </span>
                   <div className="participant-name">
                     <strong>
-                      {person.name}
-                      {person.id === identity.id && <small> (you)</small>}
+                      <span title={person.name}>{person.name}</span>
+                      {person.id === identity.id && <small>(you)</small>}
                     </strong>
                     <span>
-                      {person.id === room.hostId ? (
+                      {!person.online ? 'Reconnecting…' : person.id === room.hostId ? (
                         <>
                           <Crown size={11} />
                           Room host
                         </>
-                      ) : !person.online ? (
-                        'Reconnecting…'
                       ) : (room.queueAccess ?? []).includes(person.id) ? (
                         <>
                           <ListPlus size={11} />
@@ -1232,6 +1414,19 @@ async function handleAccountLogout() {
                   {isHost && person.id !== identity.id && (
                     <details
                       className="person-menu"
+                      onToggle={(event) => {
+                        const details = event.currentTarget;
+                        const menu = details.querySelector('div');
+                        const panel = details.closest('.participants-panel');
+                        if (!details.open || !menu || !panel) return;
+                        const bounds = panel.getBoundingClientRect();
+                        const row = details.parentElement!.getBoundingClientRect();
+                        const height = menu.offsetHeight;
+                        const preferred = row.bottom + 6 + height <= bounds.bottom
+                          ? row.bottom + 6 : row.top - height - 6;
+                        const top = Math.max(bounds.top, Math.min(preferred, bounds.bottom - height));
+                        menu.style.top = `${top - row.top - 1}px`;
+                      }}
                       // Close the menu once one of its actions is chosen.
                       onClick={(e) => {
                         if ((e.target as HTMLElement).closest('button'))
@@ -1239,7 +1434,7 @@ async function handleAccountLogout() {
                       }}
                     >
                       <summary aria-label={`Manage ${person.name}`}>
-                        <MoreHorizontal size={17} />
+                        <ChevronDown size={14} aria-hidden="true" />
                       </summary>
                       <div>
                         <button
@@ -1255,10 +1450,12 @@ async function handleAccountLogout() {
                             ? 'Stop queue access'
                             : 'Let them add to queue'}
                         </button>
-                        <button onClick={() => action('room:transfer', { id: person.id })}>
-                          <Crown size={13} />
-                          Make host
-                        </button>
+                        {person.online && (
+                          <button onClick={() => action('room:transfer', { id: person.id })}>
+                            <Crown size={13} />
+                            Make host
+                          </button>
+                        )}
                         <button
                           className="danger-text"
                           onClick={() => action('room:kick', { id: person.id })}
@@ -1279,17 +1476,17 @@ async function handleAccountLogout() {
                 <ShieldCheck size={20} />
                 <strong>A room just for you.</strong>
                 <p>
-                  Only people with your invitation can join.
                   {room.locked
-                    ? ' Your room is currently locked.'
-                    : ' Your host can lock the room anytime.'}
+                    ? 'The room is locked. Only returning guests can join.'
+                    : 'Only people with your invitation can join. Your host can lock the room anytime.'}
                 </p>
               </div>
             </div>
           )}
         </div>
       </aside>
-      <nav className="room-dock" aria-label="Room controls">
+      <nav className="room-dock room-controls" aria-label="Room controls">
+        <WorldButton ref={worldButton} open={worldOpen} onClick={toggleWorld} />
         <div className="dock-group">
           {panels.map((p) => (
             <button
@@ -1362,15 +1559,7 @@ async function handleAccountLogout() {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={notices} dismiss={dismiss} />}
-      <div className="floating-reactions" aria-live="polite">
-        {reactions.map((reaction, index) => (
-          <span key={reaction.id} style={{ left: `${15 + (index % 5) * 16}%` }}>
-            <span>{reaction.emoji}</span>
-            <small>{reaction.name}</small>
-          </span>
-        ))}
-      </div>
+      {!fullscreen && <NoticeStack notices={roomNotices} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"
@@ -1601,7 +1790,7 @@ async function handleAccountLogout() {
           <div className="setting-row">
             <span>
               <strong>Lock the room</strong>
-              <small>Keep new guests from joining. Reconnecting friends keep their seat.</small>
+              <small>Only returning guests can join.</small>
             </span>
             <button
               className={`toggle ${room.locked ? 'on' : ''}`}
@@ -1610,6 +1799,17 @@ async function handleAccountLogout() {
               aria-label="Lock room"
               onClick={() => action('room:settings', { locked: !room.locked })}
             >
+              <i />
+            </button>
+          </div>
+          <div className="setting-row">
+            <span>
+              <strong>Screen sharing requests</strong>
+              <small>Approve each guest’s screen share.</small>
+            </span>
+            <button className={`toggle ${allowRequests ? 'on' : ''}`} role="switch"
+              aria-checked={allowRequests} aria-label="Screen sharing requests"
+              onClick={() => action('room:settings', { screenRequests: !allowRequests })}>
               <i />
             </button>
           </div>
@@ -1659,74 +1859,6 @@ async function handleAccountLogout() {
           </div>
         </Modal>
       )}
-
-      {accountMenuOpen && authUser &&
-  createPortal(
-    <div
-      className="account-menu"
-      role="menu"
-      ref={accountMenuRef}
-    >
-      <div className="account-menu-profile">
-        {authUser.avatarUrl ? (
-          <img
-            src={authUser.avatarUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <span>
-            {(authUser.displayName || 'INFLIX user')
-              .charAt(0)
-              .toUpperCase()}
-          </span>
-        )}
-
-        <div>
-          <strong>{authUser.displayName || 'INFLIX user'}</strong>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          setNameDraft(authUser.displayName || '');
-          setAccountError('');
-          setNameDialogOpen(true);
-          closeAccountMenu();
-        }}
-      >
-        <User size={16} />
-        Change name
-      </button>
-
-      <button
-        type="button"
-        role="menuitem"
-        className="account-menu-logout"
-        disabled={accountBusy}
-        onClick={() => {
-          closeAccountMenu();
-          setAccountError('');
-          setLogoutConfirmOpen(true);
-        }}
-      >
-        <LogOut size={16} />
-        Log out
-      </button>
-
-      <button type="button" role="menuitem" className="room-leave-action" onClick={confirmLeave}>
-        <ArrowRight size={16} />
-        Leave room
-      </button>
-
-      {accountError && (
-        <p className="account-menu-error">{accountError}</p>
-      )}
-    </div>,
-    document.body,
-  )}
 
 {nameDialogOpen &&
   createPortal(
@@ -1876,7 +2008,6 @@ async function handleAccountLogout() {
           </div>,
           document.body,
         )}
-      <InstallPill placement="floating" dismissible />
     </div>
   );
 }

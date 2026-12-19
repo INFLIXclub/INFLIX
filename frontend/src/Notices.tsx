@@ -1,14 +1,21 @@
-import { MessageCircle, Phone, X } from 'lucide-react';
+import { MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
 
 export type Notice = {
   id: string;
-  kind: 'chat' | 'call';
   title: string;
   text: string;
-  // Tapping the card: opens the chat, say.
-  open?: () => void;
-  action?: { label: string; run: () => void };
-};
+} & (
+  | {
+      kind: 'screen';
+      decide: (allow: boolean) => void;
+    }
+  | {
+      kind: 'chat' | 'call';
+      // Tapping the card: opens the chat, say.
+      open?: () => void;
+      action?: { label: string; run: () => void };
+    }
+);
 
 // The device's own notifications, for while the room is in the background. They need the
 // person's permission, which is asked for when they first chat or join the call. iPhones only
@@ -52,43 +59,64 @@ export default function NoticeStack({
   if (!notices.length) return null;
   return (
     <div className="notice-stack" aria-live="polite">
-      {notices.map((notice) => (
-        <div className={`notice notice-${notice.kind}`} key={notice.id}>
-          <button
-            className="notice-body"
-            onClick={() => {
-              notice.open?.();
-              dismiss(notice.id);
-            }}
-          >
+      {notices.map((notice) =>
+        notice.kind === 'screen' ? (
+          <div className="notice notice-screen" key={notice.id}>
             <span className="notice-icon">
-              {notice.kind === 'chat' ? <MessageCircle size={16} /> : <Phone size={16} />}
+              <MonitorUp size={16} />
             </span>
             <span className="notice-text">
               <strong>{notice.title}</strong>
               <span>{notice.text}</span>
             </span>
-          </button>
-          {notice.action && (
+            <button className="notice-action" onClick={() => notice.decide(false)}>
+              Decline
+            </button>
             <button
               className="button primary small notice-action"
+              onClick={() => notice.decide(true)}
+            >
+              Allow
+            </button>
+          </div>
+        ) : (
+          <div className={`notice notice-${notice.kind}`} key={notice.id}>
+            <button
+              className="notice-body"
               onClick={() => {
-                notice.action!.run();
+                notice.open?.();
                 dismiss(notice.id);
               }}
             >
-              {notice.action.label}
+              <span className="notice-icon">
+                {notice.kind === 'chat' ? <MessageCircle size={16} /> : <Phone size={16} />}
+              </span>
+              <span className="notice-text">
+                <strong>{notice.title}</strong>
+                <span>{notice.text}</span>
+              </span>
             </button>
-          )}
-          <button
-            className="notice-close"
-            aria-label="Dismiss notification"
-            onClick={() => dismiss(notice.id)}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      ))}
+            {notice.action && (
+              <button
+                className="button primary small notice-action"
+                onClick={() => {
+                  notice.action!.run();
+                  dismiss(notice.id);
+                }}
+              >
+                {notice.action.label}
+              </button>
+            )}
+            <button
+              className="notice-close"
+              aria-label="Dismiss notification"
+              onClick={() => dismiss(notice.id)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ),
+      )}
     </div>
   );
 }

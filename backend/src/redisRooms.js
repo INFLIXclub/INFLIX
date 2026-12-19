@@ -1,3 +1,4 @@
+import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
@@ -7,9 +8,15 @@ import {
   EMPTY_MS,
   MAX_MESSAGES,
   STATE_MESSAGES,
+  avatarSchema,
   callSchema,
   deniedMessage,
   fileSignalSchema,
+  applySettings,
+  screenPermission,
+  relayScreen,
+  screenOwner,
+  updateScreen,
   permitted,
   positionAt,
   roomMedia,
@@ -72,6 +79,7 @@ export async function attachRedisRooms(
     hostId: room.hostId,
     locked: room.locked,
     everyoneControls: room.everyoneControls,
+    screenRequests: room.screenRequests === true,
     queueAccess: room.queueAccess ?? [],
     participants: Object.values(room.people).map(
       ({ token, socketId, offlineSince, ...person }) => person,
@@ -247,6 +255,7 @@ export async function attachRedisRooms(
           hostId: input.identity.id,
           locked: false,
           everyoneControls: false,
+          screenRequests: false,
           queueAccess: [],
           people: {
             [input.identity.id]: {
@@ -380,6 +389,13 @@ export async function attachRedisRooms(
       socket.data = {};
       if (Object.keys(room.people).length) broadcast(room);
     });
+    event('room:avatar', async (data) => {
+      const avatarUrl = avatarSchema.parse(data?.avatarUrl);
+      await change((room) => {
+        room.people[socket.data.personId].avatarUrl = avatarUrl;
+      });
+    });
+
     event('room:rename', async (data) => {
       const name = identitySchema.shape.name.parse(data?.name);
       await change((room) => {
@@ -392,10 +408,11 @@ export async function attachRedisRooms(
         .object({
           locked: z.boolean().optional(),
           everyoneControls: z.boolean().optional(),
+          screenRequests: z.boolean().optional(),
           name: z.string().trim().min(1).max(48).optional(),
         })
         .parse(data);
-      await change((room) => Object.assign(room, input), { need: 'host' });
+      await change((room) => applySettings(room, input), { need: 'host' });
     });
     event('room:transfer', async (data) => {
       await change(
@@ -468,13 +485,10 @@ export async function attachRedisRooms(
       });
     });
     event('reaction:send', async (data) => {
-      const emoji = z.enum(['❤️', '😂', '🔥', '👏', '🍿', '✨']).parse(data.emoji);
       const room = await current();
-      io.to(room.code).emit('reaction', {
-        emoji,
-        name: room.people[socket.data.personId].name,
-        id: randomUUID(),
-      });
+      const personId = socket.data.personId;
+      const person = room.people[personId];
+      io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
     event('media:poster', async (data) => queuePoster(await current(), data?.id));
     event('media:add', async (data) => {
@@ -495,6 +509,7 @@ export async function attachRedisRooms(
     event('media:select', async (data) => {
       await change(
         (room) => {
+          if (screenOwner(room)) throw new Error('Stop sharing before changing the current video.');
           if (!room.playlist.some((m) => m.id === data.id))
             throw new Error('That item is no longer in the queue.');
           room.currentId = data.id;
@@ -506,6 +521,7 @@ export async function attachRedisRooms(
     event('media:remove', async (data) => {
       await change(
         (room) => {
+          if (screenOwner(room) && room.currentId === data?.id) throw new Error('Stop sharing before changing the current video.');
           room.playlist = room.playlist.filter((m) => m.id !== data.id);
           if (room.currentId === data.id) {
             room.currentId = room.playlist[0]?.id || null;
@@ -526,6 +542,7 @@ export async function attachRedisRooms(
         .parse(data);
       const { room } = await change(
         (room) => {
+          if (screenOwner(room)) throw new Error('Stop screen sharing before resuming playback.');
           if (!room.currentId || input.mediaId !== room.currentId)
             throw new Error('The media has changed. Try again.');
           room.playback = {
@@ -578,6 +595,15 @@ export async function attachRedisRooms(
         candidate: input.candidate,
       });
     });
+    event('screen:permission', async (data) => {
+      await change(room => screenPermission(room, room.people[socket.data.personId], data));
+    });
+    event('screen:set', async (data) => {
+      await change(room => updateScreen(room, room.people[socket.data.personId], data));
+    });
+    event('screen:signal', async (data) => {
+      relayScreen(io, await current(), socket.data.personId, data);
+    });
     event('file:signal', async (data) => {
       const { to, ...signal } = fileSignalSchema.parse(data);
       const room = await current(),
@@ -596,6 +622,8 @@ export async function attachRedisRooms(
           const person = room.people[id];
           if (!person || person.socketId !== socket.id) return;
           // Call status is kept: the call is peer-to-peer and survives a brief reconnect.
+          delete person.screenId;
+          delete person.screenPermission;
           Object.assign(person, { online: false, offlineSince: Date.now() });
           // The host keeps hosting while reconnecting; it passes on only if they leave for good.
         });

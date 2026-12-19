@@ -1,3 +1,4 @@
+import emojis from '../backend/src/reactions.json' with { type: 'json' };
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -57,6 +58,25 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     assert.equal(joined.ok, true, joined.error);
     assert.equal(joined.room.participants.length, 2);
     assert.equal(JSON.stringify(joined.room).includes(hostIdentity.token), false);
+    for (const emoji of emojis) {
+      const incoming = next(host, 'reaction');
+      assert.equal((await emit(guest, 'reaction:send', { emoji })).ok, true);
+      const received = await incoming;
+      assert.equal(received.emoji, emoji);
+      assert.equal(received.personId, guestIdentity.id);
+    }
+    const share = { id: randomUUID(), active: true };
+    assert.equal((await emit(guest, 'screen:set', share)).ok, false);
+    assert.equal((await emit(guest, 'screen:permission', { action: 'request' })).ok, false);
+    assert.equal((await emit(host, 'room:settings', { screenRequests: true })).ok, true);
+    assert.equal((await emit(guest, 'screen:permission', { action: 'request' })).ok, true);
+    assert.equal((await emit(host, 'screen:permission', { action: 'allow', id: guestIdentity.id })).ok, true);
+    const sharing = next(host, 'room:state');
+    assert.equal((await emit(guest, 'screen:set', share)).ok, true);
+    assert.equal((await sharing).participants.find(p => p.id === guestIdentity.id).screenId, share.id);
+    const stopped = next(guest, 'room:state');
+    assert.equal((await emit(host, 'screen:set', { ...share, active: false })).ok, true);
+    assert.ok((await stopped).participants.every(p => !p.screenId));
     const chat = next(guest, 'room:state');
     const sent = await emit(host, 'chat:send', { text: 'Hello from the other server' });
     assert.equal(sent.ok, true, sent.error);
@@ -91,6 +111,13 @@ test('Redis shares room state and Socket.IO events across independent servers', 
       true,
     );
     assert.deepEqual((await granted).queueAccess, [guestIdentity.id]);
+    const renamed = next(host, 'room:state');
+    assert.equal((await emit(guest, 'room:rename', { name: 'Alex Jay' })).ok, true);
+    assert.equal((await renamed).participants.find(p => p.id === guestIdentity.id).name, 'Alex Jay');
+    const avatarUrl = 'https://lh3.googleusercontent.com/a/guest';
+    const updated = next(host, 'room:state');
+    assert.equal((await emit(guest, 'room:avatar', { avatarUrl })).ok, true);
+    assert.equal((await updated).participants.find(p => p.id === guestIdentity.id).avatarUrl, avatarUrl);
     const adult = { ...media, url: 'https://www.xvideos.com/embedframe/abc123' };
     assert.equal((await emit(guest, 'media:add', { ...adult, adultConfirmed: true })).ok, false);
     assert.equal((await emit(host, 'media:add', adult)).ok, false);

@@ -1,6 +1,7 @@
+import ReactionLayer from './ReactionBurst';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ArrowRight,
+  Upload,
   Camera,
   Sparkles,
   Film,
@@ -77,6 +78,7 @@ export default function Player({
   onFullscreen,
   onReveal,
   roomPanel = null,
+  worldOpen,
 }: {
   room: Room;
   meId: string;
@@ -86,11 +88,12 @@ export default function Player({
   isHost: boolean;
   onAdd: () => void;
   notify: (message: string) => void;
-  // Shown over the video in fullscreen (chat and reactions).
+  // Shown over the video in fullscreen (chat).
   overlay?: React.ReactNode;
   onFullscreen?: (on: boolean) => void;
   // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
   roomPanel?: string | null;
+  worldOpen: boolean;
   onReveal: (id: string) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -137,6 +140,13 @@ export default function Player({
   const [aiImage, setAiImage] = useState<File | null>(null);
   const [aiOrigin, setAiOrigin] = useState<{ x: number; y: number } | null>(null);
   const aiTriggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (worldOpen && aiOpen) {
+      setAiOpen(false);
+      setAiImage(null);
+    }
+  }, [worldOpen, aiOpen]);
+
   const previousRoomPanel = useRef(roomPanel);
   useEffect(() => {
     if (previousRoomPanel.current === roomPanel) return;
@@ -248,11 +258,21 @@ export default function Player({
   mediaIdRef.current = room.currentId;
   const volumeRef = useRef({ volume, muted });
   volumeRef.current = { volume, muted: muted || silenced };
+  const restartAt = useRef(0);
+  const recoverLoop = useRef(() => {});
   const endedRef = useRef(() => {});
+  recoverLoop.current = () => {
+    if (room.playlist.length === 1 && local) endedRef.current();
+  };
   endedRef.current = () => {
     if (!advances) return;
     if (room.playlist.length === 1 && media) {
+      restartAt.current = Date.now();
       clearTimeout(seekTimer.current);
+      // Reset the local clock immediately, before another sync tick seeks back to the end.
+      state.current = { ...state.current, playing: true, position: 0, updatedAt: Date.now() + offset.current };
+      lastSeek.current = Date.now();
+      engineRef.current?.seek(0);
       void update({ playing: true, position: 0 });
     } else void next();
   };
@@ -344,7 +364,8 @@ export default function Player({
     const settled = !engine.syncing?.() && Date.now() - lastSeek.current > 2500 && streamSettled;
     if (
       // An ended clip needs a seek even if it's shorter than the drift tolerance.
-      (target.playing && target.position === 0 && engine.ended() && targetTime < duration / 2) ||
+      (target.playing && target.position === 0 && targetTime < duration / 2 &&
+        (engine.ended() || (streaming && engine.time() >= duration - 0.15))) ||
       ((newStreamTarget || settled) &&
       Math.abs(drift) >
         (target.playing ? (streaming ? (newStreamTarget ? 1 : 3) : engine.nudges ? 1 : 1.25) : 0.1))
@@ -481,7 +502,20 @@ export default function Player({
     };
     document.addEventListener('visibilitychange', shown);
     const timer = setInterval(sync, 4000);
-    const driftTimer = setInterval(apply, 300);
+    const driftTimer = setInterval(() => {
+      const el = videoRef.current;
+      const target = state.current;
+      // A ranged file can stall on its last frame without dispatching ended.
+      // Only the room's playback leader can publish the next loop.
+      if (el && el.currentSrc && target.playing && !el.seeking &&
+          Number.isFinite(el.duration) && el.duration > 0 &&
+          el.duration - el.currentTime < 0.15 &&
+          target.position + (Date.now() + offset.current - target.updatedAt) * target.rate / 1000 > el.duration + 0.5 &&
+          Date.now() - restartAt.current > 1500) {
+        recoverLoop.current();
+      }
+      apply();
+    }, 300);
     return () => {
       window.clearTimeout(resumeTimer);
       document.removeEventListener('visibilitychange', shown);
@@ -1035,9 +1069,11 @@ export default function Player({
     <div
       className={`player-shell ${controlsHidden || aiOpen ? 'controls-hidden' : ''} ${aiOpen ? 'ai-open' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''} ${!media ? 'is-empty' : ''}`}
       ref={containerRef}
+      inert={worldOpen}
     >
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
+      <ReactionLayer fullscreen={isFullscreen} />
       {isFullscreen && overlay}
       {needsScreenshot && (
         <input
@@ -1148,15 +1184,15 @@ export default function Player({
             <h2>So, what are we watching tonight?</h2>
 
             <p>
-              Find something crazy to watch, bring your
-              <br />
-              people and let the night unfold.
+              {canAdd
+                ? 'Choose a file or paste a link to start watching together.'
+                : 'The video will start here when your host picks something.'}
             </p>
 
             {canAdd && (
               <button className="button primary" onClick={onAdd}>
                 Dive IN
-                <ArrowRight size={16} strokeWidth={2} />
+                <Upload size={17} aria-hidden="true" />
               </button>
             )}
 
@@ -1426,7 +1462,8 @@ export default function Player({
           </div>
         )}
         <InflixAI
-          open={aiOpen}
+          open={aiOpen && !worldOpen}
+          covered={worldOpen}
           onClose={closeAI}
           initialImage={aiImage}
           origin={aiOrigin}

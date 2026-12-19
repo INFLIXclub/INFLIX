@@ -1,3 +1,4 @@
+import emojis from '../backend/src/reactions.json' with { type: 'json' };
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -170,9 +171,12 @@ test('chat messages and reactions arrive only inside the same room', async () =>
   const data = await event;
   assert.equal(data.messages.at(-1).text, 'Wait for this scene! 🍿');
   assert.equal(data.messages.at(-1).name, 'Advitiya');
-  const reaction = nextEvent(socket, 'reaction');
-  await emit(host, 'reaction:send', { emoji: '🍿' });
-  assert.equal((await reaction).emoji, '🍿');
+  for (const emoji of emojis) {
+    const reaction = nextEvent(socket, 'reaction');
+    assert.equal((await emit(host, 'reaction:send', { emoji })).ok, true);
+    assert.equal((await reaction).emoji, emoji);
+  }
+  assert.equal((await emit(host, 'reaction:send', { emoji: 'invalid' })).ok, false);
   assert.equal(leak, false);
   assert.equal((await emit(host, 'chat:send', { text: 'x'.repeat(1501) })).ok, false);
   assert.equal((await emit(host, 'chat:send', { text: '   ' })).ok, false);
@@ -556,3 +560,60 @@ for (const url of [
     assert.equal(service.rooms.get(room.code).playlist[0].adult, true);
   });
 }
+
+test('People only accepts Google photo URLs and clears them on logout', async () => {
+  const { host, room, identity } = await setup();
+  const person = service.rooms.get(room.code).people.get(identity.id);
+  const avatarUrl = 'https://lh3.googleusercontent.com/a/account-photo';
+  assert.equal((await emit(host, 'room:avatar', { avatarUrl })).ok, true);
+  assert.equal(person.avatarUrl, avatarUrl);
+  assert.equal((await emit(host, 'room:avatar', { avatarUrl: 'https://lh3.googleusercontent.com.example.org/pixel' })).ok, false);
+  assert.equal((await emit(host, 'room:avatar', { avatarUrl: null })).ok, true);
+  assert.equal(person.avatarUrl, null);
+});
+
+test('screen sharing requires one host grant per guest capture and keeps playback paused', async () => {
+  const { host, room } = await setup();
+  const { socket, identity } = await guest(room);
+  const other = await guest(room, 'Other');
+  const active = { id: randomUUID(), active: true };
+  const grant = { action: 'allow', id: identity.id };
+  await emit(host, 'room:settings', { everyoneControls: true });
+  await emit(host, 'media:add', movie);
+  const state = service.rooms.get(room.code);
+  const play = { mediaId: state.currentId, playing: true, position: 18 };
+  assert.equal((await emit(host, 'playback:update', play)).ok, true);
+  assert.equal((await emit(socket, 'screen:set', active)).ok, false);
+  assert.equal((await emit(socket, 'screen:permission', { action: 'request' })).ok, false);
+  assert.equal((await emit(socket, 'room:settings', { screenRequests: true })).ok, false);
+  await emit(host, 'room:settings', { screenRequests: true });
+  await emit(socket, 'screen:permission', { action: 'request' });
+  assert.equal((await emit(other.socket, 'screen:permission', grant)).ok, false);
+  assert.equal((await emit(host, 'screen:permission', grant)).ok, true);
+  assert.equal((await emit(socket, 'screen:set', active)).ok, true);
+  const paused = state.playback.position;
+  assert.ok(paused >= 18 && paused < 20);
+  assert.equal(state.playback.playing, false);
+  assert.equal((await emit(host, 'playback:update', play)).ok, false);
+  assert.equal((await emit(host, 'screen:set', active)).ok, false);
+  const signal = { role: 'viewer', link: 'test', screenId: active.id, to: identity.id };
+  assert.equal((await emit(other.socket, 'screen:signal', { ...signal, role: 'source' })).ok, false);
+  const received = nextEvent(socket, 'screen:signal');
+  assert.equal((await emit(other.socket, 'screen:signal', signal)).ok, true);
+  assert.equal((await received).from, other.identity.id);
+  const stop = { ...active, active: false };
+  assert.equal((await emit(other.socket, 'screen:set', stop)).ok, false);
+  assert.equal((await emit(host, 'screen:set', stop)).ok, true);
+  assert.equal(state.playback.position, paused);
+  assert.equal(state.playback.playing, false);
+  assert.equal((await emit(socket, 'screen:set', active)).ok, false);
+  assert.equal((await emit(socket, 'screen:signal', signal)).ok, false);
+  await emit(host, 'room:settings', { screenRequests: false });
+  assert.equal((await emit(socket, 'screen:permission', { action: 'request' })).ok, false);
+  const started = nextEvent(socket, 'room:state');
+  assert.equal((await emit(host, 'screen:set', active)).ok, true);
+  await started;
+  const dropped = nextEvent(socket, 'room:state');
+  host.disconnect();
+  assert.ok((await dropped).participants.every(p => !p.screenId));
+});

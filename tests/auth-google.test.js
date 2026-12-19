@@ -256,3 +256,29 @@ test('handles two simultaneous sign-ins for the same Google account', async () =
   assert.equal(accounts.rows.length, 1);
   assert.equal(sessions.rows.length, 2);
 });
+
+test('display name changes persist on the signed-in session only', async () => {
+  const { authHandler } = await import('../backend/src/auth/http.js');
+  const { getSession } = await import('../backend/src/auth/services/sessions.js');
+  mockPayload = validGooglePayload({ sub: 'rename-test', email: 'rename@example.com' });
+  const { session } = await loginWithGoogle({ credential: 'valid-token' });
+  const save = async (name, cookie = '') => {
+    const res = {
+      statusCode: 200,
+      setHeader() {},
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; },
+    };
+    await authHandler({
+      method: 'POST', params: { action: 'display-name' },
+      headers: { cookie, host: 'localhost', origin: 'http://localhost' },
+      body: { name, id: 'another-user' },
+    }, res);
+    return res.statusCode;
+  };
+  const cookie = 'inflix_session=' + session.token;
+  assert.equal(await save('Alex'), 401);
+  assert.equal(await save(' ', cookie), 400);
+  assert.equal(await save(' Alex   Jay ', cookie), 200);
+  assert.equal((await getSession(session.token)).user.displayName, 'Alex Jay');
+});

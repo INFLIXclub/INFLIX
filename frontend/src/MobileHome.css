@@ -31,7 +31,7 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: pinch-zoom;
   color: var(--inflix-text);
   background: radial-gradient(ellipse at 50% 38%, rgba(233,35,67,.1), transparent 48%), linear-gradient(180deg,#080809 0%,#050506 100%);
   font-family: Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;

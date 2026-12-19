@@ -1,4 +1,7 @@
 export type Person = {
+  screenId?: string;
+  screenPermission?: 'pending' | 'approved' | 'declined';
+  avatarUrl?: string | null;
   id: string;
   name: string;
   online: boolean;
@@ -31,6 +34,7 @@ export type Room = {
   hostId: string;
   locked: boolean;
   everyoneControls: boolean;
+  screenRequests?: boolean;
   // People the host has allowed to add to the queue.
   queueAccess: string[];
   participants: Person[];

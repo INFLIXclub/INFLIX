@@ -590,10 +590,20 @@ input[type='file']::file-selector-button {
 }
 
 /* Toast */
+.room-loading {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  color: var(--muted);
+}
+.toast svg.toast-info {
+  color: var(--muted);
+  flex: none;
+}
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 30px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
   width: max-content;
@@ -601,12 +611,14 @@ input[type='file']::file-selector-button {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--surface-3);
+  background: linear-gradient(135deg, #1b1c20f5, #101115f5);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   color: var(--ink);
-  padding: 14px 20px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-m);
-  box-shadow: var(--shadow-2);
+  padding: 11px 18px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 999px;
+  box-shadow: 0 8px 26px #0005;
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1371,8 +1383,11 @@ input[type='file']::file-selector-button {
 }
 .modal.settings-modal .setting-row {
   gap: 20px;
-  padding: 17px 0;
-  border-bottom: 1px solid rgb(255 255 255 / 9%);
+  padding: 11px 20px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(115deg, rgb(255 255 255 / 7%), rgb(255 255 255 / 4%));
 }
 .modal.settings-modal .setting-row > span {
   min-width: 0;
@@ -1584,8 +1599,8 @@ input[type='file']::file-selector-button {
   }
 
   .modal.settings-modal .setting-row {
-    gap: 14px;
-    padding: 15px 0;
+    gap: 12px;
+    padding: 10px 18px;
   }
   .modal.settings-modal .setting-row small {
     max-width: 230px;
@@ -2668,17 +2683,6 @@ input[type='file']::file-selector-button {
   box-shadow: none;
 }
 
-/* The global input focus rule must not add the crimson tint/glow to auth pills. */
-.entry .pill:focus-within {
-  border-color: rgb(255 255 255 / 22%) !important;
-  background: linear-gradient(
-    180deg,
-    rgb(255 255 255 / 5.6%),
-    rgb(255 255 255 / 3%)
-  ) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 0 rgb(0 0 0 / 25%) !important;
-}
-
 .entry .pill input:not([type='range']):focus-visible {
   border: 0 !important;
   outline: none !important;
@@ -2690,12 +2694,9 @@ input[type='file']::file-selector-button {
 /* FINAL AUTH FOCUS OVERRIDE
    Auth fields use a quiet neutral focus state: thin gray border only.
    No crimson outline, ring, glow, or tinted focus background. */
-html body .entry .pill,
-html body .entry .pill:focus,
-html body .entry .pill:focus-within,
-html body .entry .pill:has(input:focus),
-html body .entry .pill:has(input:focus-visible) {
-  border: 1px solid rgb(255 255 255 / 20%) !important;
+html body .entry .pill {
+  position: relative;
+  border: 1px solid rgb(255 255 255 / 8%) !important;
   outline: none !important;
   box-shadow: none !important;
   background: rgb(255 255 255 / 3%) !important;
@@ -2712,6 +2713,54 @@ html body .entry .pill input:-webkit-autofill:focus {
   outline: none !important;
   box-shadow: none !important;
   background: transparent !important;
-  -webkit-text-fill-color: var(--ink) !important;
+  color: #c1c2ca;
+  -webkit-text-fill-color: currentColor !important;
   caret-color: var(--ink) !important;
+}
+
+html body .entry .pill:focus-within {
+  border-color: rgb(255 255 255 / 17%) !important;
+}
+.entry .pill input::placeholder,
+.entry-hints {
+  color: #9697a1;
+  -webkit-text-fill-color: currentColor;
+}
+.entry-hints {
+  position: absolute;
+  pointer-events: none;
+  display: grid;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.entry .pill input:not(:placeholder-shown) + .entry-hints {
+  display: none;
+}
+.entry-hints > span {
+  grid-area: 1 / 1;
+}
+.entry-hints > span + span {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .entry-hints > span {
+    animation: entry-hint 7s ease-in-out infinite;
+  }
+  .entry-hints > span + span {
+    animation-delay: -3.5s;
+  }
+}
+@keyframes entry-hint {
+  0%, 42%, 100% { opacity: 1; transform: translateY(0); }
+  50%, 90% { opacity: 0; transform: translateY(-100%); }
+  91%, 92% { opacity: 0; transform: translateY(100%); }
+}
+
+/* Prevent iOS focus zoom without restricting gesture zoom. */
+@media (any-pointer: coarse) {
+  input:not([type="range"], [type="checkbox"], [type="radio"], [type="file"]),
+  textarea, [contenteditable="true"] {
+    font-size: 16px !important;
+  }
 }
