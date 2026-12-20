@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "live.inflix.app",
+      "sha256_cert_fingerprints": [
+        "37:CE:A4:03:3A:8C:59:63:6C:18:A8:6A:95:29:B7:34:7D:5C:7B:D6:EA:17:84:5D:57:7B:1F:42:5A:17:8C:1F"
+      ]
+    }
+  }
+]
