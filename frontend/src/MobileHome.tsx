@@ -162,7 +162,7 @@ export default function MobileHome({
         <section className="inflix-home__hero" aria-labelledby="inflix-home-title">
           <div className="inflix-home__visual" aria-label="A preview of watching together">
             <div className="inflix-home__screen inflix-home__screen--main">
-              <img src="/images/cinema.jpg" alt="" />
+              <img src="/images/cinema-mobile.webp" alt="" />
               <span className="inflix-home__screen-shade" />
               <span className="inflix-home__screen-caption">One room. Everyone.</span>
             </div>

@@ -568,7 +568,7 @@ useEffect(() => {
 >
   {/* Cinema background — only one */}
   <div className="l-hero-bg" aria-hidden="true">
-    <img src="/images/cinema.jpg" alt="" />
+    <img src="/images/cinema-desktop.webp" alt="" />
   </div>
 
 

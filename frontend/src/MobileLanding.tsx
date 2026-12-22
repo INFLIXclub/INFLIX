@@ -703,7 +703,7 @@ export default function MobileLanding({
         {/* 1. Hero */}
         <section className="l-hero" data-progress="exit">
           <div className="l-hero-bg" aria-hidden="true">
-            <img src="/images/cinema.jpg" alt="" />
+            <img src="/images/cinema-mobile.webp" alt="" />
           </div>
 
           <div className="l-feature-orbit" aria-label="INFLIX features">
