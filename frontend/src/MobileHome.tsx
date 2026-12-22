@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { ArrowUpRight, LogOut } from 'lucide-react';
+import { Sofa, LogOut } from 'lucide-react';
 import { useLockScroll } from './useLockScroll';
 import './MobileHome.css';
 
@@ -19,9 +19,21 @@ type MobileHomeProps = {
 };
 
 const highlights = [
-  { title: 'All your favorites', detail: 'YouTube, Twitch, music and more.' },
-  { title: 'Perfect sync', detail: 'Play, pause and seek together.' },
-  { title: 'Chat & voice', detail: 'Talk while you watch.' },
+  {
+    title: 'Everything you love.',
+    detail: 'Movies, videos, anime, live streams and more.',
+  },
+  {
+    title: 'Together, in every moment.',
+    detail: 'Watch, chat, talk together in perfect sync.',
+  },
+  {
+    title: 'Beyond the screen with IZO.',
+    detail: 'Discover, explore and ask AI. Solo or together.',  },
+  {
+    title: 'INFLIX World.',
+    detail: 'Find and connect over shared interests and watch together.',
+  },
 ];
 
 const HERO_HEADLINES = [
@@ -167,18 +179,18 @@ export default function MobileHome({
               <span className="inflix-home__screen-caption">One room. Everyone.</span>
             </div>
             <div className="inflix-home__screen inflix-home__screen--top">
-              <img src="/images/music.jpg" alt="" />
+              <img src="/images/music-mobile.webp" alt="" />
               <span className="inflix-home__screen-shade" />
-              <span className="inflix-home__screen-caption">Live music.</span>
+              <span className="inflix-home__screen-caption">Live Streams.</span>
             </div>
             <div className="inflix-home__screen inflix-home__screen--low">
-              <img src="/images/anime.jpg" alt="" />
+              <img src="/images/anime-mobile.webp" alt="" />
               <span className="inflix-home__screen-shade" />
               <span className="inflix-home__screen-caption">Anime night.</span>
             </div>
             <div className="inflix-home__screen inflix-home__screen--fourth">
               {/* Swap this image for your own: /images/your-photo.jpg */}
-              <img src="/images/adventure.jpg" alt="" />
+              <img src="/images/adventure-mobile.webp" alt="" />
               <span className="inflix-home__screen-shade" />
               <span className="inflix-home__screen-caption">Hangouts.</span>
             </div>
@@ -201,14 +213,24 @@ export default function MobileHome({
           ))}
         </section>
 
-        <section className="inflix-home__actions" aria-label="Get started">
-          <button className="inflix-home__primary" type="button" onClick={onCreate}>
-            <span>Start watching</span><ArrowUpRight size={21} strokeWidth={2} />
-          </button>
-          <button className="inflix-home__secondary" type="button" onClick={onJoin}>
-            Have a code? <span>Join</span>
-          </button>
-        </section>
+<section className="inflix-home__actions" aria-label="Get started">
+  <button
+    className="inflix-home__primary"
+    type="button"
+    onClick={onCreate}
+  >
+    <span>Let's hang out</span>
+  <Sofa size={22} strokeWidth={1.7} />
+  </button>
+
+  <button
+    className="inflix-home__secondary"
+    type="button"
+    onClick={onJoin}
+  >
+    I'm in, let's go
+  </button>
+</section>
         <footer className="inflix-home__footer">Made for watching together.</footer>
       </div>
     </main>

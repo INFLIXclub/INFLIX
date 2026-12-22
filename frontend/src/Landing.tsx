@@ -646,7 +646,7 @@ useEffect(() => {
                 <span className="l-frame">
 <video
   src="/videos/inflixintro.mp4"
-  poster="/images/inflix.png"
+  poster="/images/inflix-poster.webp"
   autoPlay
   muted
   loop
@@ -778,7 +778,7 @@ useEffect(() => {
           <div className="l-sync-art" aria-hidden="true">
             <div className="l-dev l-laptop">
               <div className="l-dev-screen">
-                <img src="/images/adventure.jpg" alt="" loading="lazy" />
+                <img src="/images/adventure-desktop.webp" alt="" loading="lazy" />
                 <span className="l-dev-bar">
                   <i />
                 </span>
@@ -787,7 +787,7 @@ useEffect(() => {
             </div>
             <div className="l-dev l-phone">
               <div className="l-dev-screen">
-                <img src="/images/adventure.jpg" alt="" loading="lazy" />
+                <img src="/images/adventure-desktop.webp" alt="" loading="lazy" />
                 <span className="l-dev-bar">
                   <i />
                 </span>
@@ -836,7 +836,7 @@ useEffect(() => {
             <div className="l-view" data-progress>
               {categories.map((c, i) => (
                 <div className="l-view-img" data-on={tab === i} key={c.image}>
-                  <img src={`/images/${c.image}.jpg`} alt={tab === i ? c.alt : ''} loading="lazy" />
+                  <img src={`/images/${c.image}-desktop.webp`} alt={tab === i ? c.alt : ''} loading="lazy" />
                 </div>
               ))}
               <div
@@ -860,7 +860,7 @@ useEffect(() => {
         {/* 7. Together: chat, laughter and reactions over the music image */}
         <section className="l-together" data-progress>
           <div className="l-together-bg" aria-hidden="true">
-            <img src="/images/anime.jpg" alt="" loading="lazy" />
+            <img src="/images/anime-desktop.webp" alt="" loading="lazy" />
           </div>
           <div className="l-together-in content-width">
             <div className="l-together-copy" data-reveal>
@@ -894,6 +894,87 @@ useEffect(() => {
                 <span className="live-dot" /> 3 in the call
               </span>
             </div>
+          </div>
+        </section>
+
+        {/* IZO — personal and shared curiosity */}
+        <section className="l-new-feature l-izo content-width" data-progress>
+          <div className="l-new-copy" data-reveal>
+            <span className="l-kick">Meet IZO</span>
+            <h2 className="l-h2">Every story sparks a little curiosity.</h2>
+            <p className="l-lede">Find your next favorite movie, explore characters, unravel endings or ask anything on your mind. All without leaving INFLIX.</p>
+            <div className="l-new-notes">
+              <p><strong>Private AI.</strong> Just you and IZO.</p>
+              <p><strong>Room AI.</strong> A conversation with everyone in your room.</p>
+            </div>
+          </div>
+          <div className="l-new-art l-izo-art" data-reveal>
+            <div className="l-izo-exchange">
+              <p className="l-izo-question">What should I watch tonight?</p>
+              <p className="l-izo-answer">Try Arrival. A thoughtful sci-fi story that stays with you long after the credits.</p>
+            </div>
+            <div className="l-izo-exchange">
+              <p className="l-izo-question">Why did Cooper leave Murph?</p>
+              <p className="l-izo-answer">He hoped to find a future for humanity — and for his daughter.</p>
+            </div>
+            <div className="l-izo-exchange">
+              <p className="l-izo-question">Can you host movie trivia for us?</p>
+              <p className="l-izo-answer">Absolutely. First question: which film features the line “Why so serious?”</p>
+            </div>
+          </div>
+        </section>
+
+        {/* INFLIX World — shared interests, new connections */}
+        <section className="l-new-feature l-world content-width">
+          <div className="l-new-copy">
+            <span className="l-kick">INFLIX World</span>
+            <h2 className="l-h2">Somewhere, someone wants to watch what you do.</h2>
+            <p className="l-lede">Discover people with shared interests. Send an interest, connect when they accept, and start a private conversation. Your next movie night starts with a connection.</p>
+            <div className="l-new-flow">Discover <ArrowRight size={14} /> Connect <ArrowRight size={14} /> Talk <ArrowRight size={14} /> Watch together</div>
+          </div>
+          <div className="l-new-art l-world-art">
+            <article className="l-world-post">
+              <span className="l-world-avatar" aria-hidden="true">AM</span>
+              <div className="l-world-post-body">
+                <div className="l-world-post-head">
+                  <div><strong>Alex Morgan</strong><small><i /> Online · India</small></div>
+                  <span className="l-world-time">Just now</span>
+                </div>
+                <p>I’ve been wanting to watch Interstellar again. Anyone up for a watch together tonight?</p>
+                <div className="l-world-post-foot">
+                  <span className="l-world-movie">Interstellar</span>
+                  <span className="l-world-interest">I'm interested</span>
+                </div>
+              </div>
+            </article>
+            <article className="l-world-post">
+              <span className="l-world-avatar" aria-hidden="true">SW</span>
+              <div className="l-world-post-body">
+                <div className="l-world-post-head">
+                  <div><strong>Sarah Williams</strong><small><i /> Online · United Kingdom</small></div>
+                  <span className="l-world-time">Just now</span>
+                </div>
+                <p>Want to watch Batman tonight? Preferably The Dark Knight. Anyone interested?</p>
+                <div className="l-world-post-foot">
+                  <span className="l-world-movie">The Dark Knight</span>
+                  <span className="l-world-interest">I'm interested</span>
+                </div>
+              </div>
+            </article>
+            <article className="l-world-post">
+              <span className="l-world-avatar" aria-hidden="true">DC</span>
+              <div className="l-world-post-body">
+                <div className="l-world-post-head">
+                  <div><strong>Daniel Carter</strong><small><i /> Online · United States</small></div>
+                  <span className="l-world-time">Just now</span>
+                </div>
+                <p>Anyone up for Fight Club? Need company for this masterpiece.</p>
+                <div className="l-world-post-foot">
+                  <span className="l-world-movie">Fight Club</span>
+                  <span className="l-world-interest">I'm interested</span>
+                </div>
+              </div>
+            </article>
           </div>
         </section>
 
@@ -1011,7 +1092,7 @@ useEffect(() => {
 
     <div className="l-community-stats">
       <div>
-        <strong>1,000+</strong>
+        <strong>3,000+</strong>
         <span>People in our community</span>
       </div>
       <div>
@@ -1039,7 +1120,7 @@ useEffect(() => {
 {/* 11. The cinematic ending */}
 <section className="l-finale" data-progress>
   <div className="l-finale-bg" aria-hidden="true">
-    <img src="/images/music.jpg" alt="" loading="lazy" />
+    <img src="/images/music-desktop.webp" alt="" loading="lazy" />
   </div>
 
   <div className="l-finale-in">
@@ -1175,7 +1256,7 @@ useEffect(() => {
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onError={() => setDemoError(true)}
-            poster="/images/inflix.png"
+            poster="/images/inflix-poster.webp"
           />
 
           <div className="demo-actions">

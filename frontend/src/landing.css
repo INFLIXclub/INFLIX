@@ -929,8 +929,10 @@
   color: var(--rose-lit);
 }
 .l-bub:nth-child(1) {
-  left: 0;
+  left: -55px;
   top: 4%;
+  max-width: min(300px, calc(100% - 24px));
+  box-sizing: border-box;
 }
 .l-bub:nth-child(2) {
   right: 0;
@@ -1456,6 +1458,10 @@
   .l-sign {
     font-size: 30vw;
   }
+  .l-bub:nth-child(1) {
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
 }
 
 .l-private .l-sw.on {
@@ -1485,6 +1491,10 @@
   .landing .l-hero .l-sub span {
     white-space: normal;
   }
+  .l-bub:nth-child(1) {
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
 }
 
 
@@ -1606,4 +1616,52 @@
     animation: none !important;
     translate: none !important;
   }
+}
+
+/* Additions only — IZO and INFLIX World */
+.landing .l-new-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 6vw, 96px);
+  padding-block: clamp(80px, 10vw, 150px);
+}
+.landing .l-world .l-new-copy { grid-column: 2; grid-row: 1; }
+.landing .l-world .l-new-art { grid-column: 1; grid-row: 1; }
+.landing .l-new-notes { margin-top: 32px; color: var(--muted); line-height: 1.6; }
+.landing .l-new-notes p { margin: 10px 0; }
+.landing .l-new-notes strong { color: var(--ink); }
+.landing .l-new-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 32px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.landing .l-new-flow svg { color: var(--muted); flex: none; }
+ .landing .l-new-art { min-width: 0; }
+.landing .l-izo-art { display: flex; flex-direction: column; gap: 28px; }
+.landing .l-izo-exchange { display: flex; flex-direction: column; gap: 12px; }
+.landing .l-izo-question { align-self: flex-end; text-align: right; color: var(--ink); font-weight: 600; font-size: clamp(15px, 1.4vw, 19px); margin: 0; }
+.landing .l-izo-answer { align-self: flex-start; max-width: 88%; color: var(--muted); font-size: clamp(14px, 1.3vw, 17px); line-height: 1.65; margin: 0; }
+/* Static illustrative World posts — no enclosing panel or animation. */
+.landing .l-world-art { display: flex; flex-direction: column; gap: 12px; }
+.landing .l-world-post { display: flex; align-items: flex-start; gap: 12px; width: 100%; box-sizing: border-box; padding: 15px; border: 1px solid rgb(255 255 255 / .08); border-radius: 24px; background: #121315; }
+.landing .l-world-avatar { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 50%; background: #302b2c; color: #eee; font-size: 12px; font-weight: 600; }
+.landing .l-world-post:nth-child(2) .l-world-avatar { background: #343039; }
+.landing .l-world-post:nth-child(3) .l-world-avatar { background: #293439; }
+.landing .l-world-post-body { flex: 1; min-width: 0; }
+.landing .l-world-post-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.landing .l-world-post-head strong { display: block; color: var(--ink); font-size: 15px; font-weight: 650; }
+.landing .l-world-post small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; margin-top: 3px; }
+.landing .l-world-post small i { width: 7px; height: 7px; border-radius: 50%; background: #65a879; flex: none; }
+.landing .l-world-time { color: var(--muted); font-size: 10px; white-space: nowrap; }
+.landing .l-world-post p { color: var(--ink); font-size: 14px; line-height: 1.5; margin: 9px 0 12px; }
+.landing .l-world-post-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.landing .l-world-movie, .landing .l-world-interest { display: inline-flex; align-items: center; border-radius: 999px; padding: 7px 12px; font-size: 11px; font-weight: 600; line-height: 1.2; }
+.landing .l-world-movie { background: #241a1e; color: #e77b8c; }
+.landing .l-world-interest { background: #e4e4e6; color: #171719; }
+@media (max-width: 420px) {
+  .landing .l-world-post { padding: 12px; gap: 9px; border-radius: 20px; }
+  .landing .l-world-avatar { flex-basis: 34px; height: 34px; }
+  .landing .l-world-time { font-size: 9px; }
+}
+@media (max-width: 900px) {
+  .landing .l-new-feature { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .landing .l-world .l-new-copy, .landing .l-world .l-new-art { grid-column: auto; grid-row: auto; }
+  .landing .l-new-art { width: min(100%, 540px); margin-inline: auto; }
 }
