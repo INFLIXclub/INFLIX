@@ -921,3 +921,199 @@ test('every reaction produces one matching wave on desktop and phone', async ({ 
     await phone.close();
   }
 });
+
+
+test('removing active P2P media releases its local URL and allows re-adding', async ({
+  page,
+  browser,
+}) => {
+  const roomUrl = await createRoom(page);
+  const context = await browser.newContext({ permissions: [] });
+
+  try {
+    const guest = await context.newPage();
+    await joinRoom(guest, roomUrl);
+
+    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('tab', { name: 'Play without uploading' }).click();
+    await page.getByLabel('Video or song').setInputFiles(fixture);
+    await page.getByRole('button', { name: 'Add to our queue' }).click();
+
+    await currentTitle(page, 'flower');
+
+    const hostVideo = page.locator('.player-screen video');
+    const guestVideo = guest.locator('.player-screen video');
+
+    await expect.poll(
+      () => guestVideo.evaluate((el: HTMLVideoElement) =>
+        el.src.includes('/p2p/') && el.readyState >= 3),
+      { timeout: 30_000 },
+    ).toBe(true);
+
+    const oldSrc = await hostVideo.evaluate(
+      (el: HTMLVideoElement) => el.src,
+    );
+
+    expect(oldSrc.startsWith('blob:')).toBe(true);
+
+    await page.getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).last().click();
+
+    for (const video of [hostVideo, guestVideo]) {
+      await expect.poll(() =>
+        video.evaluate((el: HTMLVideoElement) =>
+          !el.paused && el.currentTime > 0),
+      ).toBe(true);
+    }
+
+    await page.getByRole('button', {
+      name: 'Remove flower',
+      exact: true,
+    }).click();
+
+    for (const client of [page, guest]) {
+      await expect(client.getByRole('heading', {
+        name: 'So, what are we watching tonight?',
+      })).toBeVisible();
+    }
+
+    await expect.poll(() => page.evaluate(async (src) => {
+      try {
+        await fetch(src);
+        return false;
+      } catch {
+        return true;
+      }
+    }, oldSrc)).toBe(true);
+
+    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('tab', { name: 'Play without uploading' }).click();
+    await page.getByLabel('Video or song').setInputFiles(fixture);
+    await page.getByRole('button', { name: 'Add to our queue' }).click();
+
+    await currentTitle(page, 'flower');
+
+    await expect.poll(
+      () => guestVideo.evaluate((el: HTMLVideoElement) =>
+        el.src.includes('/p2p/') && el.readyState >= 3),
+      { timeout: 30_000 },
+    ).toBe(true);
+
+    const newSrc = await hostVideo.evaluate(
+      (el: HTMLVideoElement) => el.src,
+    );
+
+    expect(newSrc.startsWith('blob:')).toBe(true);
+    expect(newSrc).not.toBe(oldSrc);
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('IZO aborts pending attachment downloads when the conversation unmounts', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    const audit = {
+      started: 0,
+      aborted: 0,
+    };
+
+    Object.assign(window, { __izoAttachmentAudit: audit });
+
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string'
+        ? input
+        : input instanceof URL ? input.href : input.url;
+
+      if (!url.includes('/api/ai/attachment?')) {
+        return originalFetch(input, init);
+      }
+
+      audit.started++;
+
+      return new Promise<Response>((_, reject) => {
+        const signal = init?.signal;
+
+        const abort = () => {
+          audit.aborted++;
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+
+        if (signal?.aborted) {
+          abort();
+        } else {
+          signal?.addEventListener('abort', abort, { once: true });
+        }
+      });
+    };
+  });
+
+  await page.route('**/api/ai/session?*', async (route) => {
+    const mode = new URL(route.request().url())
+      .searchParams.get('mode') || 'private';
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        revision: 'attachment-test-v1',
+        session: {
+          id: 'attachment-test-session',
+          mode,
+          version: 1,
+          messages: [{
+            id: 'attachment-test-message',
+            role: 'user',
+            content: 'Test attachment',
+            attachmentIds: ['test-attachment'],
+            createdAt: Date.now(),
+          }],
+        },
+      }),
+    });
+  });
+
+  const roomUrl = await createRoom(page);
+  await page.getByLabel('Open IZO').click();
+
+  const readAudit = () => page.evaluate(() =>
+    (window as unknown as {
+      __izoAttachmentAudit: {
+        started: number;
+        aborted: number;
+      };
+    }).__izoAttachmentAudit,
+  );
+
+  await expect.poll(async () =>
+    (await readAudit()).started,
+  ).toBeGreaterThan(0);
+
+  const before = await readAudit();
+  expect(before.started).toBeGreaterThan(before.aborted);
+
+  await page.locator('.room-account-button').click();
+
+  await page.locator('.room-guest-options')
+    .getByText('Leave room', { exact: true }).click();
+
+  await expect(page.locator('.leave-room-modal')).toBeVisible();
+
+  await page.getByRole('dialog')
+    .getByRole('button', { name: 'Leave room', exact: true })
+    .click();
+
+  await expect(page).not.toHaveURL(roomUrl);
+  await expect(page.locator('.inflix-ai')).toHaveCount(0);
+
+  await expect.poll(async () => {
+    const audit = await readAudit();
+    return audit.started >= before.started &&
+      audit.aborted === audit.started;
+  }).toBe(true);
+});

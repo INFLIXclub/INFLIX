@@ -314,6 +314,7 @@ function IzoConversation({
   const sentImageUrls = useRef<string[]>([]);
   const attachmentUrls = useRef<Map<string, string>>(new Map());
   const attachmentRequests = useRef<Map<string, Promise<string | null>>>(new Map());
+  const attachmentControllers = useRef<Map<string, AbortController>>(new Map());
   const lastContextFile = useRef<File | null>(initialImage);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeFallbackMs = 580;
@@ -325,8 +326,12 @@ function IzoConversation({
     const pending = attachmentRequests.current.get(cacheKey);
     if (pending) return pending;
 
+    const controller = new AbortController();
+    attachmentControllers.current.set(cacheKey, controller);
+
     const request = fetch(`/api/ai/attachment?mode=${mode}&id=${encodeURIComponent(attachmentId)}`, {
       credentials: 'same-origin',
+      signal: controller.signal,
       headers: {
         'X-INFLIX-Room-Code': roomCode,
         'X-INFLIX-Participant-Id': identity.id,
@@ -334,11 +339,21 @@ function IzoConversation({
       },
     }).then(async (response) => {
       if (!response.ok) return null;
-      const url = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+
+      if (
+        controller.signal.aborted ||
+        attachmentControllers.current.get(cacheKey) !== controller
+      ) return null;
+
+      const url = URL.createObjectURL(blob);
       attachmentUrls.current.set(cacheKey, url);
       return url;
     }).catch(() => null).finally(() => {
-      attachmentRequests.current.delete(cacheKey);
+      if (attachmentControllers.current.get(cacheKey) === controller) {
+        attachmentControllers.current.delete(cacheKey);
+        attachmentRequests.current.delete(cacheKey);
+      }
     });
     attachmentRequests.current.set(cacheKey, request);
     return request;
@@ -694,6 +709,8 @@ useEffect(() => {
     active.current?.controller.abort();
     active.current = null;
     sentImageUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    attachmentControllers.current.forEach((controller) => controller.abort());
+    attachmentControllers.current.clear();
     attachmentUrls.current.forEach((url) => URL.revokeObjectURL(url));
     attachmentUrls.current.clear();
     attachmentRequests.current.clear();

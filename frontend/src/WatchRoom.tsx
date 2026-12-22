@@ -50,7 +50,7 @@ import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
 import { embedFor, isSyncedEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
-import { chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
+import { beginLocalAddition, chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
 import { quickReactions, extraReactions } from './ReactionBurst';
 import InstallPill from './InstallPill';
 
@@ -808,8 +808,14 @@ async function handleAccountLogout() {
     const kind = mediaFile && fileKind(mediaFile);
     if (!mediaFile || !kind || busy) return;
     const url = localUrl(mediaFile);
-    chooseLocal(url, mediaFile);
-    await addMedia({ title: mediaTitle.trim() || fileTitle(mediaFile), url, kind });
+    const finishAddition = beginLocalAddition(url);
+
+    try {
+      chooseLocal(url, mediaFile);
+      await addMedia({ title: mediaTitle.trim() || fileTitle(mediaFile), url, kind });
+    } finally {
+      finishAddition();
+    }
   }
   const add = () => {
     setMediaFile(null);

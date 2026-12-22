@@ -2,6 +2,11 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, LoaderCircle, Users } from 'lucide-react';
 import { Modal } from './components';
 import { callState, getIdentity, rememberIdentity, request, socket } from './lib';
+import {
+  clearLocalFiles,
+  isLocalAdditionPending,
+  releaseLocal,
+} from './localFiles';
 import type { Identity, Room } from './types';
 import Landing from './Landing';
 import MobileLanding from './MobileLanding';
@@ -227,6 +232,36 @@ type AuthUser = {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(getIdentity);
   const [room, setRoom] = useState<Room | null>(null);
+
+  const previousRoomCode = useRef<string | null>(null);
+  const previousLocalUrls = useRef<Set<string>>(new Set());
+
+  // Reconcile local resources after committed room and playlist changes.
+  // Temporary socket disconnections preserve the room state.
+  useEffect(() => {
+    const currentCode = room?.code ?? null;
+    const previousCode = previousRoomCode.current;
+
+    const currentUrls = new Set(
+      (room?.playlist ?? [])
+        .map((media) => media.url)
+        .filter((url) => url.startsWith('local:')),
+    );
+
+    if (previousCode && !currentCode) {
+      clearLocalFiles();
+    } else if (currentCode && previousCode === currentCode) {
+      for (const url of previousLocalUrls.current) {
+        if (!currentUrls.has(url) && !isLocalAdditionPending(url)) {
+          releaseLocal(url);
+        }
+      }
+    }
+
+    previousRoomCode.current = currentCode;
+    previousLocalUrls.current = currentUrls;
+  }, [room?.code, room?.playlist]);
+
   const [connected, setConnected] = useState(socket.connected);
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
