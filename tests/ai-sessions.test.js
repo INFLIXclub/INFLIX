@@ -468,3 +468,143 @@ test('legacy inline Redis histories migrate to the message list without losing m
     await redis.quit();
   }
 });
+
+
+test('touchRoom pipelines all indexed AI retention keys in one execution', async () => {
+  const { store, redis } = await setup();
+  const prefix = `inflix:ai:v1:room:${roomCode}`;
+
+  try {
+    const sessions = [
+      `${prefix}:shared`,
+      `${prefix}:private:${alice}`,
+      `${prefix}:private:${bob}`,
+    ];
+
+    await redis.sadd(`${prefix}:index`, ...sessions);
+
+    for (const key of sessions) {
+      await redis.set(key, '{}', 'EX', 10);
+      await redis.rpush(`${key}:messages`, '{}');
+      await redis.expire(`${key}:messages`, 10);
+    }
+
+    await redis.hset(`${prefix}:visibility`, alice, '0');
+    await redis.hset(`${prefix}:identity`, alice, 'test-hash');
+
+    const originalPipeline = redis.pipeline.bind(redis);
+    let executions = 0;
+    const commands = [];
+
+    redis.pipeline = () => {
+      const pipeline = originalPipeline();
+      const expire = pipeline.expire.bind(pipeline);
+      const exec = pipeline.exec.bind(pipeline);
+
+      pipeline.expire = (key, ttl) => {
+        commands.push([key, ttl]);
+        return expire(key, ttl);
+      };
+
+      pipeline.exec = (...args) => {
+        executions++;
+        return exec(...args);
+      };
+
+      return pipeline;
+    };
+
+    await store.touchRoom(roomCode, 120);
+
+    const expected = [
+      ...sessions.flatMap(key => [key, `${key}:messages`]),
+      `${prefix}:index`,
+      `${prefix}:visibility`,
+      `${prefix}:identity`,
+    ];
+
+    assert.equal(executions, 1);
+    assert.equal(commands.length, expected.length);
+    assert.deepEqual(
+      commands.map(([key]) => key).sort(),
+      [...expected].sort(),
+    );
+
+    for (const [, ttl] of commands) {
+      assert.equal(ttl, 120);
+    }
+
+    for (const key of expected) {
+      const ttl = await redis.ttl(key);
+      assert.ok(ttl >= 118 && ttl <= 120, `${key}: ${ttl}`);
+    }
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom safely refreshes retention with no indexed AI sessions', async () => {
+  const { store, redis } = await setup();
+  const prefix = `inflix:ai:v1:room:${roomCode}`;
+
+  try {
+    await redis.hset(`${prefix}:visibility`, alice, '0');
+    await redis.hset(`${prefix}:identity`, alice, 'test-hash');
+
+    await store.touchRoom(roomCode, 120);
+
+    assert.equal(await redis.exists(`${prefix}:index`), 0);
+    assert.ok(await redis.ttl(`${prefix}:visibility`) >= 118);
+    assert.ok(await redis.ttl(`${prefix}:identity`) >= 118);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom ignores invalid TTL values without issuing Redis commands', async () => {
+  const { store, redis } = await setup();
+
+  try {
+    redis.smembers = async () => {
+      assert.fail('Invalid TTL must not read the session index');
+    };
+
+    redis.pipeline = () => {
+      assert.fail('Invalid TTL must not create a pipeline');
+    };
+
+    for (const ttl of [0, -1, 1.5, NaN, Infinity, '120', null]) {
+      await store.touchRoom(roomCode, ttl);
+    }
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom propagates individual Redis pipeline command failures', async () => {
+  const { store, redis } = await setup();
+  const failure = new Error('Simulated expiration failure');
+
+  try {
+    const originalPipeline = redis.pipeline.bind(redis);
+
+    redis.pipeline = () => {
+      const pipeline = originalPipeline();
+
+      pipeline.exec = async () => [
+        [null, 0],
+        [failure, null],
+        [null, 0],
+      ];
+
+      return pipeline;
+    };
+
+    await assert.rejects(
+      () => store.touchRoom(roomCode, 120),
+      error => error === failure,
+    );
+  } finally {
+    await redis.quit();
+  }
+});

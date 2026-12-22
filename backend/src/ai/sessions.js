@@ -165,15 +165,25 @@ export function createAiSessionStore(redis, {
   async function touchRoom(roomCode, nextTtlSeconds) {
     validateRoomCode(roomCode);
     if (!Number.isInteger(nextTtlSeconds) || nextTtlSeconds < 1) return;
+
     const index = indexKey(roomCode);
     const keys = await redis.smembers(index);
+    const pipeline = redis.pipeline();
+
     for (const key of keys) {
-      await redis.expire(key, nextTtlSeconds);
-      await redis.expire(messageListKey(key), nextTtlSeconds);
+      pipeline.expire(key, nextTtlSeconds);
+      pipeline.expire(messageListKey(key), nextTtlSeconds);
     }
-    await redis.expire(index, nextTtlSeconds);
-    await redis.expire(visibilityKey(roomCode), nextTtlSeconds);
-    await redis.expire(identityKey(roomCode), nextTtlSeconds);
+
+    pipeline.expire(index, nextTtlSeconds);
+    pipeline.expire(visibilityKey(roomCode), nextTtlSeconds);
+    pipeline.expire(identityKey(roomCode), nextTtlSeconds);
+
+    const results = await pipeline.exec();
+
+    for (const [error] of results) {
+      if (error) throw error;
+    }
   }
 
   function validateMessage(input) {
