@@ -132,8 +132,9 @@ export function createAiSessionStore(redis, {
     validateParticipantId(participantId);
     const tokenHash = participantToken == null ? null : hashParticipantToken(participantToken);
     const register = async () => {
-      const shared = await getSession({ roomCode, mode: 'shared' });
-      const initialVersion = existingParticipant ? 0 : (shared?.version || 0);
+      const initialVersion = existingParticipant
+        ? 0
+        : ((await getSession({ roomCode, mode: 'shared' }))?.version || 0);
       const visibility = visibilityKey(roomCode);
       await redis.hsetnx(visibility, participantId, String(initialVersion));
       if (tokenHash) {

@@ -608,3 +608,123 @@ test('touchRoom propagates individual Redis pipeline command failures', async ()
     await redis.quit();
   }
 });
+
+
+test('returning participants skip shared history reads and preserve their visibility boundary', async () => {
+  const { store, redis } = await setup();
+  const key = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+
+    await store.appendMessage({
+      roomCode, mode: 'shared', authorParticipantId: alice,
+      role: 'user', content: 'Earlier message',
+    });
+
+    const token = 'a'.repeat(48);
+
+    const cursor = await store.registerParticipant({
+      roomCode, participantId: bob, participantToken: token,
+    });
+
+    assert.equal(cursor, 1);
+
+    await store.appendMessage({
+      roomCode, mode: 'shared', authorParticipantId: alice,
+      role: 'assistant', content: 'Later message',
+    });
+
+    const originalGet = redis.get.bind(redis);
+    const originalLrange = redis.lrange.bind(redis);
+
+    redis.get = async (requestedKey, ...args) => {
+      assert.notEqual(requestedKey, key);
+      return originalGet(requestedKey, ...args);
+    };
+
+    redis.lrange = async (requestedKey, ...args) => {
+      assert.notEqual(requestedKey, `${key}:messages`);
+      return originalLrange(requestedKey, ...args);
+    };
+
+    const restored = await store.registerParticipant({
+      roomCode, participantId: bob, participantToken: token,
+      existingParticipant: true,
+    });
+
+    assert.equal(restored, cursor);
+    assert.equal(await store.getParticipantVisibilityVersion({
+      roomCode, participantId: bob,
+    }), cursor);
+
+    assert.equal(await store.verifyParticipantIdentity({
+      roomCode, participantId: bob, participantToken: token,
+    }), true);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('new participant visibility includes the latest message sequence despite stale metadata', async () => {
+  const { store, redis } = await setup();
+  const key = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+
+    await store.appendMessage({
+      roomCode, mode: 'shared', authorParticipantId: alice,
+      role: 'user', content: 'Earlier private-to-existing-members history',
+    });
+
+    const metadata = JSON.parse(await redis.get(key));
+    metadata.version = 0;
+    await redis.set(key, JSON.stringify(metadata), 'EX', 120);
+
+    const cursor = await store.registerParticipant({
+      roomCode, participantId: bob,
+      existingParticipant: false,
+    });
+
+    assert.equal(cursor, 1);
+
+    const session = await store.getSession({
+      roomCode, mode: 'shared',
+    });
+
+    assert.deepEqual(
+      session.messages.filter(message => message.sequence > cursor),
+      [],
+    );
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('returning participant optimization preserves identity token enforcement', async () => {
+  const { store, redis } = await setup();
+
+  try {
+    const token = 'a'.repeat(48);
+
+    await store.registerParticipant({
+      roomCode, participantId: alice, participantToken: token,
+    });
+
+    await assert.rejects(
+      store.registerParticipant({
+        roomCode, participantId: alice,
+        participantToken: 'b'.repeat(48),
+        existingParticipant: true,
+      }),
+      /already registered/,
+    );
+
+    assert.equal(await store.verifyParticipantIdentity({
+      roomCode, participantId: alice, participantToken: token,
+    }), true);
+  } finally {
+    await redis.quit();
+  }
+});
