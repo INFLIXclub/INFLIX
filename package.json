@@ -12,7 +12,8 @@
     "start": "node --env-file-if-exists=.env backend/src/index.js",
     "test": "node --test tests/*.test.js",
     "test:e2e": "playwright test",
-    "check": "npm run build && npm test && npm run test:e2e"
+    "check": "npm run build && npm test && npm run test:e2e",
+    "start:production": "node backend/src/production.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

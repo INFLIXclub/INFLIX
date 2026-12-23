@@ -61,14 +61,33 @@ export async function attachRedisRooms(
 ) {
   if (!redisUrl) throw new Error('REDIS_URL or KV_URL is required for shared rooms.');
   const redis = new RedisClass(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 10_000 });
-  const subscriber = redis.duplicate();
-  await Promise.all([redis.ping(), subscriber.ping()]);
+  let subscriber;
+
+  try {
+    subscriber = redis.duplicate();
+    await Promise.all([redis.ping(), subscriber.ping()]);
+  } catch (error) {
+    redis.disconnect();
+    subscriber?.disconnect();
+    throw error;
+  }
   const aiSessions = createAiSessionStore(redis, {
     ttlSeconds: Math.ceil(emptyMs / 1000),
     getRoomTtlSeconds: async (roomCode) => redis.ttl(key(roomCode)),
   });
   io.adapter(createAdapter(redis, subscriber));
   const timers = new Map();
+  const pendingOperations = new Set();
+  let disposing = false;
+
+  function track(operation) {
+    pendingOperations.add(operation);
+
+    const remove = () => pendingOperations.delete(operation);
+    operation.then(remove, remove);
+
+    return operation;
+  }
   const read = async (code) => {
     const json = await redis.get(key(code));
     return json ? JSON.parse(json) : null;
@@ -189,6 +208,15 @@ export async function attachRedisRooms(
     const event = (name, handler) =>
       socket.on(name, (data, ack) => {
         const reply = typeof ack === 'function' ? ack : () => {};
+
+        if (disposing) {
+          reply({
+            ok: false,
+            error: 'Service temporarily unavailable.',
+          });
+          return;
+        }
+
         const run = async () => {
           try {
             if (Date.now() - windowStart > 10_000) {
@@ -212,8 +240,11 @@ export async function attachRedisRooms(
           }
         };
         // Relay signals in the order they were sent; WebRTC negotiation depends on it.
-        if (name.endsWith(':signal')) signalQueue = signalQueue.then(run);
-        else void run();
+        if (name.endsWith(':signal')) {
+          signalQueue = track(signalQueue.then(run));
+        } else {
+          track(run());
+        }
       });
     const current = async (need) => {
       const code = socket.data.code,
@@ -613,7 +644,7 @@ export async function attachRedisRooms(
       io.to(target.socketId).emit('file:signal', { from: socket.data.personId, ...signal });
     });
     event('clock:ping', () => ({ serverTime: Date.now() }));
-    socket.on('disconnect', async () => {
+    socket.on('disconnect', () => track((async () => {
       const code = socket.data.code,
         id = socket.data.personId;
       if (!code || !id) return;
@@ -628,11 +659,13 @@ export async function attachRedisRooms(
           // The host keeps hosting while reconnecting; it passes on only if they leave for good.
         });
         if (Object.keys(room.people).length) broadcast(room);
+        if (disposing) return;
+
         for (const [name, ms] of [
           [socket.id, graceMs],
           [`${socket.id}:call`, callGraceMs],
         ]) {
-          const timer = setTimeout(async () => {
+          const timer = setTimeout(() => track((async () => {
             timers.delete(name);
             try {
               const { room } = await mutate(code, (room) => prune(room));
@@ -640,7 +673,7 @@ export async function attachRedisRooms(
             } catch {
               /* room closed */
             }
-          }, ms);
+          })()), ms);
           timer.unref();
           timers.set(name, timer);
         }
@@ -648,13 +681,22 @@ export async function attachRedisRooms(
         if (!String(error?.message).includes('room could not be found'))
           console.error('Could not save disconnected room state:', error);
       }
-    });
+    })()));
   });
   return {
     redis,
+    subscriber,
     aiSessions,
     async dispose() {
+      disposing = true;
+
       for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+
+      while (pendingOperations.size) {
+        await Promise.allSettled([...pendingOperations]);
+      }
+
       await Promise.all([redis.quit(), subscriber.quit()]);
     },
   };

@@ -74,3 +74,10 @@ export function ensureAuthSchema() {
 
   return schemaPromise;
 }
+
+export function closeAuthDb() {
+  const current = client;
+  client = undefined;
+  schemaPromise = undefined;
+  current?.close();
+}
