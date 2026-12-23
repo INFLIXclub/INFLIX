@@ -25,7 +25,6 @@ export default function InstallPill({
   );
 
   const [dismissed, setDismissed] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
 
   if (snapshot.installed || dismissed) return null;
   if (!snapshot.available && !snapshot.manual) return null;
@@ -33,23 +32,13 @@ export default function InstallPill({
   const handleInstall = async () => {
     if (snapshot.available) {
       try {
-        const accepted = await installApp();
-      if (!accepted) setShowHelp(true);
+        await installApp();
       } catch (error) {
         console.error('INFLIX installation failed:', error);
       }
       return;
     }
-
-    setShowHelp((current) => !current);
   };
-
-  const helpText = {
-    ios: 'Open the Share menu in Safari, then choose “Add to Home Screen”.',
-    'mac-safari': 'In Safari, open the File menu and choose “Add to Dock”.',
-    'android-chrome': 'Open Chrome’s three-dot menu, choose “Install app” or “Add to Home screen”, then follow the instructions.',
-    'desktop-chrome': 'Open Chrome’s three-dot menu, choose “Cast, save and share”, then select “Install page as app” or “Install INFLIX”.',
-  }[snapshot.manual ?? 'desktop-chrome'];
 
   if (placement === 'menu') {
     return (
@@ -58,7 +47,6 @@ export default function InstallPill({
           <Download size={16} />
           Install INFLIX
         </button>
-        {showHelp && <p className="room-install" role="status">{helpText}</p>}
       </>
     );
   }
@@ -84,11 +72,6 @@ export default function InstallPill({
             Install INFLIX
           </button>
         </div>
-        {showHelp && (
-          <div className="inflix-install-help" role="status">
-            {helpText}
-          </div>
-        )}
       </div>
     );
   }
@@ -137,11 +120,6 @@ export default function InstallPill({
         )}
       </div>
 
-      {showHelp && (
-        <div className="inflix-install-help" role="status">
-          {helpText}
-        </div>
-      )}
     </div>
   );
 }
