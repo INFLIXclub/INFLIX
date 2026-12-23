@@ -1,0 +1,19 @@
+
+# Android generated build files
+.gradle/
+**/build/
+local.properties
+.kotlin/
+.cxx/
+.externalNativeBuild/
+
+# Android signing credentials
+*.keystore
+*.jks
+*.p12
+keystore.properties
+key.properties
+
+# IDE files
+.idea/
+*.iml
