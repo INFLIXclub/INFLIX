@@ -33,7 +33,8 @@ export default function InstallPill({
   const handleInstall = async () => {
     if (snapshot.available) {
       try {
-        await installApp();
+        const accepted = await installApp();
+      if (!accepted) setShowHelp(true);
       } catch (error) {
         console.error('INFLIX installation failed:', error);
       }
@@ -43,10 +44,12 @@ export default function InstallPill({
     setShowHelp((current) => !current);
   };
 
-  const helpText =
-    snapshot.manual === 'ios'
-      ? 'Open the Share menu in Safari, then choose “Add to Home Screen”.'
-      : 'In Safari, open the File menu and choose “Add to Dock”.';
+  const helpText = {
+    ios: 'Open the Share menu in Safari, then choose “Add to Home Screen”.',
+    'mac-safari': 'In Safari, open the File menu and choose “Add to Dock”.',
+    'android-chrome': 'Open Chrome’s three-dot menu, choose “Install app” or “Add to Home screen”, then follow the instructions.',
+    'desktop-chrome': 'Open Chrome’s three-dot menu, choose “Cast, save and share”, then select “Install page as app” or “Install INFLIX”.',
+  }[snapshot.manual ?? 'desktop-chrome'];
 
   if (placement === 'menu') {
     return (

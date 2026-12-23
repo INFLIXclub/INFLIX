@@ -3,16 +3,24 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export type ManualInstall =
+  | 'ios'
+  | 'mac-safari'
+  | 'android-chrome'
+  | 'desktop-chrome'
+  | null;
+
 export type InstallSnapshot = {
   installed: boolean;
   available: boolean;
-  manual: 'ios' | 'mac-safari' | null;
+  manual: ManualInstall;
 };
 
 const STORAGE_KEY = 'inflix-install-done';
 
 let promptEvent: BeforeInstallPromptEvent | null = null;
 let initialized = false;
+let fallback: ManualInstall = null;
 
 const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
@@ -26,18 +34,29 @@ const wasInstalled = () => {
   }
 };
 
-const detectManualInstall = (): InstallSnapshot['manual'] => {
+const detectManualInstall = (): ManualInstall => {
   const ua = navigator.userAgent;
-  const safari = /safari/i.test(ua) && !/chrome|crios|edg|android/i.test(ua);
-
-  if (!safari) return null;
 
   const ios =
     /iphone|ipad|ipod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-  if (ios) return 'ios';
-  if (/macintosh/i.test(ua)) return 'mac-safari';
+  if (ios && /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua)) {
+    return 'ios';
+  }
+
+  const android = /android/i.test(ua);
+  const chrome = /chrome|chromium/i.test(ua) && !/edg|opr|samsungbrowser/i.test(ua);
+
+  if (android && chrome) return 'android-chrome';
+
+  const safari = /safari/i.test(ua) && !/chrome|crios|edg|android/i.test(ua);
+
+  if (safari && /macintosh/i.test(ua)) return 'mac-safari';
+
+  if (!android && /(chrome|chromium|edg)/i.test(ua)) {
+    return 'desktop-chrome';
+  }
 
   return null;
 };
@@ -71,11 +90,12 @@ export function initInstallController() {
   initialized = true;
 
   const installed = wasInstalled() || isStandalone();
+  fallback = installed ? null : detectManualInstall();
 
   snapshot = {
     installed,
     available: false,
-    manual: installed ? null : detectManualInstall(),
+    manual: fallback,
   };
 
   if (installed) markInstalled();
@@ -85,7 +105,11 @@ export function initInstallController() {
     promptEvent = event as BeforeInstallPromptEvent;
 
     if (!snapshot.installed) {
-      publish({ installed: false, available: true, manual: null });
+      publish({
+        installed: false,
+        available: true,
+        manual: null,
+      });
     }
   }) as EventListener);
 
@@ -115,12 +139,31 @@ export async function installApp() {
 
   const event = promptEvent;
   promptEvent = null;
+
   publish({ ...snapshot, available: false });
 
-  await event.prompt();
-  const choice = await event.userChoice;
+  try {
+    await event.prompt();
+    const choice = await event.userChoice;
 
-  // Acceptance is not proof of installation. The appinstalled event
-  // or standalone-mode detection is responsible for marking it installed.
-  return choice.outcome === 'accepted';
+    if (!snapshot.installed) {
+      publish({
+        installed: false,
+        available: false,
+        manual: fallback,
+      });
+    }
+
+    return choice.outcome === 'accepted';
+  } catch (error) {
+    if (!snapshot.installed) {
+      publish({
+        installed: false,
+        available: false,
+        manual: fallback,
+      });
+    }
+
+    throw error;
+  }
 }
