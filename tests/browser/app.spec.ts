@@ -1771,7 +1771,7 @@ test(`native video maintains precise playback synchronization (${networkDelayMs}
 });
 }
 
-test('chat composer clears immediately during delayed message delivery', async ({
+test('chat message appears immediately during delayed message delivery', async ({
   page,
   browser,
 }) => {
@@ -1791,7 +1791,7 @@ test('chat composer clears immediately during delayed message delivery', async (
         setTimeout(() => {
           forwarded++;
           server.send(message);
-        }, 1500);
+        }, 2000);
 
         return;
       }
@@ -1830,7 +1830,11 @@ test('chat composer clears immediately during delayed message delivery', async (
         const started = performance.now();
 
         const measure = () => {
-          if (input.value === '') {
+          const bubble = Array.from(
+            document.querySelectorAll('.chat-messages .own p')
+          ).find(element => element.textContent === 'Jigggy');
+
+          if (input.value === '' && bubble) {
             input.dataset.clearLatency = String(
               performance.now() - started
             );
@@ -1857,7 +1861,7 @@ test('chat composer clears immediately during delayed message delivery', async (
       await composer.getAttribute('data-clear-latency')
     );
 
-    console.log('Actual composer response:', latency, 'ms');
+    console.log('Actual message appearance and composer clearance:', latency, 'ms');
 
     expect(latency).toBeLessThan(100);
 
@@ -1871,7 +1875,14 @@ test('chat composer clears immediately during delayed message delivery', async (
     await expect(
       page.locator('.chat-messages')
         .getByText('Jigggy', { exact: true })
+    ).toBeVisible();
+
+    await expect(
+      guest.locator('.chat-messages')
+        .getByText('Jigggy', { exact: true })
     ).toHaveCount(0);
+
+    expect(forwarded).toBe(0);
 
     await composer.fill('Next message');
 
@@ -1896,10 +1907,12 @@ test('chat composer clears immediately during delayed message delivery', async (
   }
 });
 
-test('chat composer restores text when message submission fails', async ({
+test('failed chat preserves the message and next draft during retry', async ({
   page,
+  browser,
 }) => {
   let rejected = 0;
+  const submittedIds: string[] = [];
 
   await page.routeWebSocket(/socket\.io/, (route) => {
     const server = route.connectToServer();
@@ -1907,22 +1920,27 @@ test('chat composer restores text when message submission fails', async ({
     route.onMessage((message) => {
       if (typeof message === 'string') {
         const match = message.match(
-          /^42(\d+)\["chat:send"/
+          /^42(\d+)(\["chat:send",.*\])$/
         );
 
-        if (match && rejected === 0) {
-          rejected++;
+        if (match) {
+          const [, payload] = JSON.parse(match[2]);
+          submittedIds.push(payload.id);
 
-          setTimeout(() => {
-            route.send(
-              `43${match[1]}${JSON.stringify([{
-                ok: false,
-                error: 'Message could not be sent. Please try again.',
-              }])}`
-            );
-          }, 1000);
+          if (rejected === 0) {
+            rejected++;
 
-          return;
+            setTimeout(() => {
+              route.send(
+                `43${match[1]}${JSON.stringify([{
+                  ok: false,
+                  error: 'Message could not be sent. Please try again.',
+                }])}`
+              );
+            }, 1000);
+
+            return;
+          }
         }
       }
 
@@ -1930,50 +1948,211 @@ test('chat composer restores text when message submission fails', async ({
     });
   });
 
-  await createRoom(page);
+  const url = await createRoom(page);
+  const context = await browser.newContext();
 
-  await page
-    .getByRole('navigation', { name: 'Room controls' })
-    .getByRole('button', { name: 'Chat', exact: true })
-    .click();
+  try {
+    const guest = await context.newPage();
+    await joinRoom(guest, url);
 
-  const composer = page.getByRole('textbox', {
-    name: 'Message your room',
+    for (const participant of [page, guest]) {
+      await participant
+        .getByRole('navigation', { name: 'Room controls' })
+        .getByRole('button', { name: 'Chat', exact: true })
+        .click();
+    }
+
+    const composer = page.getByRole('textbox', {
+      name: 'Message your room',
+    });
+
+    const sendButton = page.getByRole('button', {
+      name: 'Send message',
+      exact: true,
+    });
+
+    const senderBubble = page.locator('.chat-messages')
+      .getByText('Recover this message', { exact: true });
+
+    const guestBubble = guest.locator('.chat-messages')
+      .getByText('Recover this message', { exact: true });
+
+    const retryButton = page.getByRole('button', {
+      name: 'Retry message: Recover this message',
+      exact: true,
+    });
+
+    await composer.fill('Recover this message');
+    await sendButton.click();
+
+    await expect(composer).toHaveValue('', {
+      timeout: 500,
+    });
+
+    await expect(senderBubble).toBeVisible({
+      timeout: 500,
+    });
+
+    await composer.fill('My next message');
+
+    await expect(retryButton).toBeVisible();
+    await expect(composer).toHaveValue('My next message');
+    await expect(senderBubble).toHaveCount(1);
+    await expect(guestBubble).toHaveCount(0);
+
+    expect(rejected).toBe(1);
+
+    await retryButton.click();
+
+    await expect(guestBubble).toBeVisible();
+    await expect(retryButton).toHaveCount(0);
+    await expect(senderBubble).toHaveCount(1);
+    await expect(guestBubble).toHaveCount(1);
+    await expect(composer).toHaveValue('My next message');
+
+    expect(submittedIds).toHaveLength(2);
+    expect(submittedIds[0]).toBeTruthy();
+    expect(submittedIds[1]).toBe(submittedIds[0]);
+
+    await sendButton.click();
+
+    await expect(
+      guest.locator('.chat-messages')
+        .getByText('My next message', { exact: true })
+    ).toBeVisible();
+
+    await expect(composer).toHaveValue('');
+
+    console.log('Failed message recovered with original ID.');
+    console.log('Next draft preserved and delivered.');
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('chat recovers a lost acknowledgment without duplicate messages', async ({
+  page,
+  browser,
+}) => {
+  let submissions = 0;
+  let droppedAck = 0;
+  let droppedState = 0;
+  let firstAckId = '';
+  let messageId = '';
+  const submittedIds: string[] = [];
+
+  await page.routeWebSocket(/socket\.io/, (route) => {
+    const server = route.connectToServer();
+
+    route.onMessage((message) => {
+      if (typeof message === 'string') {
+        const match = message.match(
+          /^42(\d+)(\["chat:send",.*\])$/
+        );
+
+        if (match) {
+          const [, payload] = JSON.parse(match[2]);
+
+          if (payload.text === 'Lost acknowledgment test') {
+            submissions++;
+            submittedIds.push(payload.id);
+
+            if (submissions === 1) {
+              firstAckId = match[1];
+              messageId = payload.id;
+            }
+          }
+        }
+      }
+
+      server.send(message);
+    });
+
+    server.onMessage((message) => {
+      if (typeof message === 'string') {
+        if (
+          firstAckId &&
+          message.startsWith(`43${firstAckId}[`) &&
+          droppedAck === 0
+        ) {
+          droppedAck++;
+          return;
+        }
+
+        if (
+          submissions === 1 &&
+          message.includes('"room:state"') &&
+          message.includes(messageId)
+        ) {
+          droppedState++;
+          return;
+        }
+      }
+
+      route.send(message);
+    });
   });
 
-  const sendButton = page.getByRole('button', {
-    name: 'Send message',
-    exact: true,
-  });
+  const url = await createRoom(page);
+  const context = await browser.newContext();
 
-  await composer.fill('Recover this message');
-  await sendButton.click();
+  try {
+    const guest = await context.newPage();
+    await joinRoom(guest, url);
 
-  await expect(composer).toHaveValue('', {
-    timeout: 500,
-  });
+    for (const participant of [page, guest]) {
+      await participant
+        .getByRole('navigation', { name: 'Room controls' })
+        .getByRole('button', { name: 'Chat', exact: true })
+        .click();
+    }
 
-  await expect(composer).toHaveValue(
-    'Recover this message'
-  );
+    const composer = page.getByRole('textbox', {
+      name: 'Message your room',
+    });
 
-  expect(rejected).toBe(1);
+    const senderBubble = page.locator('.chat-messages')
+      .getByText('Lost acknowledgment test', { exact: true });
 
-  await expect(sendButton).toBeEnabled();
+    const guestBubble = guest.locator('.chat-messages')
+      .getByText('Lost acknowledgment test', { exact: true });
 
-  await expect(
-    page.locator('.chat-messages')
-      .getByText('Recover this message', { exact: true })
-  ).toHaveCount(0);
+    await composer.fill('Lost acknowledgment test');
 
-  await sendButton.click();
+    await page.getByRole('button', {
+      name: 'Send message',
+      exact: true,
+    }).click();
 
-  await expect(
-    page.locator('.chat-messages')
-      .getByText('Recover this message', { exact: true })
-  ).toHaveCount(1);
+    await expect(composer).toHaveValue('', {
+      timeout: 500,
+    });
 
-  await expect(composer).toHaveValue('');
+    await expect(senderBubble).toBeVisible({
+      timeout: 500,
+    });
 
-  console.log('Failed message restored and resent successfully.');
+    await expect(guestBubble).toBeVisible();
+
+    await expect.poll(() => droppedAck).toBe(1);
+    await expect.poll(() => droppedState).toBeGreaterThan(0);
+
+    await expect.poll(() => submissions, {
+      timeout: 12000,
+    }).toBe(2);
+
+    expect(submittedIds[0]).toBeTruthy();
+    expect(submittedIds[1]).toBe(submittedIds[0]);
+
+    await expect(senderBubble).toHaveCount(1);
+    await expect(guestBubble).toHaveCount(1);
+    await expect(composer).toHaveValue('');
+
+    console.log('Lost acknowledgment recovered using original ID.');
+    console.log('Submission attempts:', submissions);
+    console.log('Duplicate messages: 0');
+  } finally {
+    await context.close();
+  }
 });

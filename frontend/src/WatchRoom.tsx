@@ -38,8 +38,9 @@ import {
   X,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
-import { colorFor, request } from './lib';
-import type { Identity, Room } from './types';
+import { colorFor, generateUUID, request } from './lib';
+import { deliverChat } from './chatDelivery';
+import type { Identity, Message, Room } from './types';
 import Player from './Player';
 import { ScreenStage, useScreenShare } from './ScreenShare';
 import FullscreenChat from './FullscreenChat';
@@ -278,7 +279,89 @@ export default function WatchRoom({
   const [mediaTitle, setMediaTitle] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const [outgoing, setOutgoing] = useState<
+    {
+      roomCode: string;
+      message: Message;
+      failed?: boolean;
+    }[]
+  >([]);
+
+  const chatMounted = useRef(false);
+  const activeChatDeliveries = useRef(new Set<string>());
+
+  const chatContext = useRef({
+    roomCode: room.code,
+    personId: identity.id,
+    connected,
+    messages: room.messages,
+    generation: 0,
+  });
+
+  useLayoutEffect(() => {
+    const previous = chatContext.current;
+
+    const changed =
+      previous.roomCode !== room.code ||
+      previous.personId !== identity.id;
+
+    chatContext.current = {
+      roomCode: room.code,
+      personId: identity.id,
+      connected,
+      messages: room.messages,
+      generation: previous.generation + (changed ? 1 : 0),
+    };
+  }, [room.code, identity.id, connected, room.messages]);
+
+  useLayoutEffect(() => {
+    chatMounted.current = true;
+
+    return () => {
+      chatMounted.current = false;
+      chatContext.current.generation++;
+    };
+  }, []);
+
+  const confirmedIds = new Set(room.messages.map(message => message.id));
+
+  const failedChatIds = new Set(
+    outgoing
+      .filter(item =>
+        item.failed &&
+        item.roomCode === room.code &&
+        item.message.personId === identity.id &&
+        !confirmedIds.has(item.message.id)
+      )
+      .map(item => item.message.id)
+  );
+
+  const visibleMessages = [
+    ...room.messages,
+    ...outgoing
+      .filter(item =>
+        item.roomCode === room.code &&
+        item.message.personId === identity.id &&
+        !confirmedIds.has(item.message.id)
+      )
+      .map(item => item.message),
+  ];
+
+  useEffect(() => {
+    const confirmed = new Set(room.messages.map(message => message.id));
+
+    setOutgoing(previous => {
+      const remaining = previous.filter(item =>
+        item.roomCode === room.code &&
+        item.message.personId === identity.id &&
+        !confirmed.has(item.message.id)
+      );
+
+      return remaining.length === previous.length
+        ? previous
+        : remaining;
+    });
+  }, [room.code, room.messages, identity.id]);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -465,7 +548,7 @@ export default function WatchRoom({
     const observer = new ResizeObserver(showLatest);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [chatVisible, room.messages.at(-1)?.id]);
+  }, [chatVisible, visibleMessages.at(-1)?.id]);
   // Escape steps out of the panel — but never out from under an open dialog, never while the
   // movie owns the whole window, never while someone is typing in a field, and an open
   // person menu closes first.
@@ -725,15 +808,135 @@ async function handleAccountLogout() {
       notify((e as Error).message);
     }
   }
-  async function sendText(text: string) {
+  function sendText(text: string): boolean {
+    text = text.trim();
+
+    if (!text || text.length > 1500 || !connected) return false;
+
+    const roomCode = room.code;
+    const personId = identity.id;
+    const message: Message = {
+      id: generateUUID(),
+      personId,
+      name: room.participants.find(
+        person => person.id === personId
+      )?.name || identity.name,
+      text,
+      at: Date.now(),
+    };
+
+    setOutgoing(previous => [
+      ...previous,
+      { roomCode, message },
+    ]);
+
     askNotifications();
-    try {
-      await request('chat:send', { text });
-      return true;
-    } catch (e) {
-      notify((e as Error).message);
-      return false;
-    }
+    deliverOutgoing(message, roomCode);
+    return true;
+  }
+
+  function deliverOutgoing(message: Message, roomCode: string) {
+    const personId = message.personId;
+    const generation = chatContext.current.generation;
+
+    if (activeChatDeliveries.current.has(message.id)) return;
+
+    activeChatDeliveries.current.add(message.id);
+
+    const isCurrent = () =>
+      chatMounted.current &&
+      chatContext.current.generation === generation &&
+      chatContext.current.roomCode === roomCode &&
+      chatContext.current.personId === personId;
+
+    const isConfirmed = () =>
+      chatContext.current.messages.some(
+        item => item.id === message.id
+      );
+
+    const wait = (ms: number) =>
+      new Promise<void>(resolve => setTimeout(resolve, ms));
+
+    void (async () => {
+      const deadline = Date.now() + 30000;
+      let attempts = 0;
+      let failure = 'Message delivery could not be confirmed.';
+
+      while (
+        isCurrent() &&
+        Date.now() < deadline &&
+        attempts < 3
+      ) {
+        if (isConfirmed()) return;
+
+        if (!chatContext.current.connected) {
+          await wait(500);
+          continue;
+        }
+
+        attempts++;
+
+        const result = await deliverChat(message, roomCode);
+
+        if (!isCurrent() || isConfirmed()) return;
+
+        if (result.status === 'confirmed') {
+          setOutgoing(previous =>
+            previous.map(item =>
+              item.message.id === message.id
+                ? { ...item, message: result.message, failed: false }
+                : item
+            )
+          );
+
+          return;
+        }
+
+        if (result.status === 'rejected') {
+          failure = result.error;
+          break;
+        }
+
+        await wait(attempts * 500);
+      }
+
+      if (!isCurrent() || isConfirmed()) return;
+
+      setOutgoing(previous =>
+        previous.map(item =>
+          item.message.id === message.id
+            ? { ...item, failed: true }
+            : item
+        )
+      );
+
+      notify(failure + ' Tap Retry to try again.');
+    })().finally(() => {
+      activeChatDeliveries.current.delete(message.id);
+    });
+  }
+
+  function retryChat(id: string) {
+    if (!connected || activeChatDeliveries.current.has(id)) return;
+
+    const item = outgoing.find(entry =>
+      entry.message.id === id &&
+      entry.roomCode === room.code &&
+      entry.message.personId === identity.id &&
+      entry.failed
+    );
+
+    if (!item || confirmedIds.has(id)) return;
+
+    setOutgoing(previous =>
+      previous.map(entry =>
+        entry.message.id === id
+          ? { ...entry, failed: false }
+          : entry
+      )
+    );
+
+    deliverOutgoing(item.message, item.roomCode);
   }
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const videoGrid = useRef<HTMLDivElement>(null);
@@ -766,23 +969,11 @@ async function handleAccountLogout() {
       onFocusTile={silent && participants.size > 1 ? () => toggleTile(person.id) : undefined}
     />
   );
-  async function send(event: React.FormEvent) {
+  function send(event: React.FormEvent) {
     event.preventDefault();
 
-    const text = draft.trim();
-    if (!text || sending || !connected) return;
-
-    setSending(true);
-    setDraft('');
-
-    try {
-      askNotifications();
-      await request('chat:send', { text });
-    } catch (e) {
-      setDraft(current => current ? `${text} ${current}` : text);
-      notify((e as Error).message);
-    } finally {
-      setSending(false);
+    if (sendText(draft)) {
+      setDraft('');
     }
   }
   async function addMedia(data: {
@@ -1088,10 +1279,12 @@ async function handleAccountLogout() {
             <FullscreenChat
               notices={roomNotices}
               dismiss={dismiss}
-              messages={room.messages}
+              messages={visibleMessages}
               meId={identity.id}
               connected={connected}
               onSend={sendText}
+              failedIds={failedChatIds}
+              onRetry={retryChat}
               onReact={(emoji) => void action('reaction:send', { emoji })}
             />
           }
@@ -1180,7 +1373,7 @@ async function handleAccountLogout() {
           {view === 'chat' && (
             <div className="chat-panel" role="tabpanel">
               <div ref={chatList} className="chat-messages" aria-live="polite" aria-relevant="additions">
-                {room.messages.map((message) =>
+                {visibleMessages.map((message) =>
                   message.system ? (
                     <div className="system-message" key={message.id}>
                       <span />
@@ -1207,6 +1400,26 @@ async function handleAccountLogout() {
                           </div>
                         )}
                         <p>{message.text}</p>
+                        {failedChatIds.has(message.id) && (
+                          <button
+                            type="button"
+                            disabled={!connected}
+                            aria-label={`Retry message: ${message.text}`}
+                            onClick={() => retryChat(message.id)}
+                            style={{
+                              background: 'none',
+                              border: 0,
+                              color: 'inherit',
+                              fontSize: 11,
+                              opacity: 0.8,
+                              textDecoration: 'underline',
+                              cursor: connected ? 'pointer' : 'default',
+                              padding: '3px 0',
+                            }}
+                          >
+                            Retry
+                          </button>
+                        )}
                       </div>
                     </div>
                   ),
@@ -1250,7 +1463,7 @@ async function handleAccountLogout() {
                     className="send-message"
                     type="submit"
                     aria-label="Send message"
-                    disabled={!draft.trim() || sending || !connected}
+                    disabled={!draft.trim() || !connected}
                   >
                     <Send size={17} />
                   </button>

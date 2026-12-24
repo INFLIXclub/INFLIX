@@ -18,6 +18,8 @@ export default function FullscreenChat({
   meId,
   connected,
   onSend,
+  failedIds,
+  onRetry,
   onReact,
   notices,
   dismiss,
@@ -25,7 +27,9 @@ export default function FullscreenChat({
   messages: Message[];
   meId: string;
   connected: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string) => boolean;
+  failedIds: ReadonlySet<string>;
+  onRetry: (id: string) => void;
   onReact: (emoji: string) => void;
   notices: Notice[];
   dismiss: (id: string) => void;
@@ -70,6 +74,25 @@ export default function FullscreenChat({
                 ) : (
                   <p key={message.id} className={message.personId === meId ? 'own' : ''}>
                     <strong>{message.name}</strong> {message.text}
+                    {failedIds.has(message.id) && (
+                      <button
+                        type="button"
+                        disabled={!connected}
+                        aria-label={`Retry message: ${message.text}`}
+                        onClick={() => onRetry(message.id)}
+                        style={{
+                          background: 'none',
+                          border: 0,
+                          color: 'inherit',
+                          fontSize: 11,
+                          textDecoration: 'underline',
+                          marginLeft: 6,
+                          cursor: connected ? 'pointer' : 'default',
+                        }}
+                      >
+                        Retry
+                      </button>
+                    )}
                   </p>
                 ),
               )}
@@ -88,9 +111,9 @@ export default function FullscreenChat({
           </div>
           <form
             className="fs-composer"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              if (draft.trim() && (await onSend(draft.trim()))) setDraft('');
+              if (draft.trim() && onSend(draft.trim())) setDraft('');
             }}
           >
             <input
