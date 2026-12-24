@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { createPortal } from 'react-dom';
-import { Plus, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Globe, Plus, Send, Sparkles, Square, X } from 'lucide-react';
 import './InflixAI.css';
+import { readAiResponse, type AiResponse } from './aiStream';
 import type { Identity } from './types';
 import { generateUUID, socket } from './lib';
 
@@ -30,11 +31,51 @@ type Message = {
   imageUrl?: string;
   analysis?: VisualAnalysis;
   sources?: VisualSource[];
+  suggestedQuestions?: SuggestedQuestion[];
   authorName?: string;
   authorParticipantId?: string;
   createdAt?: number;
 };
 type VisualSource = { title: string; url: string; domain: string };
+
+function SourcePill({ source }: { source: VisualSource }) {
+  const [iconFailed, setIconFailed] = useState(false);
+  const url = new URL(source.url);
+  const favicon = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(url.hostname)}&sz=32`;
+
+  return (
+    <a
+      className="izo-source-pill"
+      href={source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={source.title}
+    >
+      <span className="izo-source-pill-icon" aria-hidden="true">
+        {iconFailed ? (
+          <Globe size={14} strokeWidth={1.6} />
+        ) : (
+          <img
+            src={favicon}
+            alt=""
+            width={14}
+            height={14}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setIconFailed(true)}
+          />
+        )}
+      </span>
+      <span className="izo-source-pill-title">{source.title}</span>
+      <ArrowUpRight
+        className="izo-source-pill-arrow"
+        size={13}
+        strokeWidth={1.6}
+        aria-hidden="true"
+      />
+    </a>
+  );
+}
 
 function normalizeResearchSources(value: unknown): VisualSource[] {
   if (!Array.isArray(value)) return [];
@@ -64,6 +105,57 @@ function normalizeResearchSources(value: unknown): VisualSource[] {
     }
   });
 }
+function normalizeChatSuggestions(
+  value: unknown,
+): SuggestedQuestion[] {
+  if (!Array.isArray(value)) return [];
+
+  const result: SuggestedQuestion[] = [];
+  const seen = new Set<string>();
+
+  for (const item of value.slice(0, 12)) {
+    if (!item || typeof item !== 'object') continue;
+
+    const entry = item as Record<string, unknown>;
+
+    if (
+      typeof entry.label !== 'string' ||
+      typeof entry.question !== 'string' ||
+      entry.type !== 'normal'
+    ) continue;
+
+    const label = entry.label.trim();
+    const question = entry.question.trim();
+
+    if (
+      !label ||
+      !question ||
+      label.length > 64 ||
+      question.length > 300 ||
+      /[\r\n<>]/.test(label) ||
+      /[\r\n<>]/.test(question)
+    ) continue;
+
+    const key = question.toLowerCase()
+      .replace(/\s+/g, ' ')
+      .replace(/[?.!]+$/, '');
+
+    if (seen.has(key)) continue;
+
+    seen.add(key);
+
+    result.push({
+      label,
+      question,
+      type: 'normal',
+    });
+
+    if (result.length === 3) break;
+  }
+
+  return result;
+}
+
 type VisualMetadata = { label: string; value: string };
 type SuggestedQuestion = {
   label: string;
@@ -88,7 +180,7 @@ type VisualAnalysis = {
 };
 
 
-function FormattedMessage({
+const FormattedMessage = memo(function FormattedMessage({
   text,
   sources = [],
   allowLinks = true,
@@ -173,7 +265,7 @@ function FormattedMessage({
       </ReactMarkdown>
     </div>
   );
-}
+});
 function isVisualAnalysis(value: unknown): value is VisualAnalysis {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
@@ -288,6 +380,12 @@ function IzoConversation({
   const roomDraft = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const [streamPreview, setStreamPreview] = useState('');
+  const streamBuffer = useRef('');
+  const streamPosition = useRef(0);
+  const [revealingMessageId, setRevealingMessageId] = useState<string | null>(null);
+  const revealTarget = useRef<string | null>(null);
+  const manuallyStopped = useRef<AbortController | null>(null);
   const [sharedMode, setSharedMode] = useState(false);
   const [prompt, setPrompt] = sharedMode ? roomDraft : privateDraft;
   const questions = isMobile
@@ -313,6 +411,7 @@ function IzoConversation({
   const objectUrl = useRef<string | null>(null);
   const sentImageUrls = useRef<string[]>([]);
   const attachmentUrls = useRef<Map<string, string>>(new Map());
+  const localAttachmentPreviews = useRef<Map<string, string>>(new Map());
   const attachmentRequests = useRef<Map<string, Promise<string | null>>>(new Map());
   const attachmentControllers = useRef<Map<string, AbortController>>(new Map());
   const lastContextFile = useRef<File | null>(initialImage);
@@ -348,6 +447,7 @@ function IzoConversation({
 
       const url = URL.createObjectURL(blob);
       attachmentUrls.current.set(cacheKey, url);
+      localAttachmentPreviews.current.delete(cacheKey);
       return url;
     }).catch(() => null).finally(() => {
       if (attachmentControllers.current.get(cacheKey) === controller) {
@@ -392,7 +492,7 @@ function IzoConversation({
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [messages, loading, phase]);
+  }, [messages, loading, phase, streamPreview]);
 
   const mode = sharedMode ? 'shared' : 'private';
   const outbox = sharedMode ? pendingSharedMessages : pendingPrivateMessages;
@@ -412,9 +512,31 @@ function IzoConversation({
         ? item.attachmentIds[0]
         : undefined;
       const attachmentId = rawAttachment;
-      const cachedUrl = attachmentId ? attachmentUrls.current.get(`${mode}:${attachmentId}`) : undefined;
+      const attachmentKey = attachmentId ? `${mode}:${attachmentId}` : undefined;
+
+      const localMessage = item.role === 'user' &&
+        item.authorParticipantId === identity.id &&
+        typeof item.requestId === 'string'
+        ? outbox.current.find(pending => pending.requestId === item.requestId)
+        : undefined;
+
+      if (attachmentKey && localMessage?.imageUrl &&
+          !attachmentUrls.current.has(attachmentKey)) {
+        localAttachmentPreviews.current.set(
+          attachmentKey,
+          localMessage.imageUrl,
+        );
+      }
+
+      const cachedUrl = attachmentKey
+        ? attachmentUrls.current.get(attachmentKey) ||
+          localAttachmentPreviews.current.get(attachmentKey)
+        : undefined;
       const analysis = isVisualAnalysis(item.analysis) ? item.analysis : undefined;
       const sources = item.role === 'assistant' ? normalizeResearchSources(item.sources) : [];
+      const suggestedQuestions = item.role === 'assistant'
+        ? normalizeChatSuggestions(item.suggestedQuestions)
+        : [];
       return [{
         requestId: typeof item.requestId === 'string' ? item.requestId : undefined,
         id: typeof item.id === 'string' ? item.id : undefined,
@@ -425,6 +547,7 @@ function IzoConversation({
         ...(cachedUrl ? { imageUrl: cachedUrl } : {}),
         ...(analysis ? { analysis } : {}),
         ...(sources.length ? { sources } : {}),
+        ...(suggestedQuestions.length ? { suggestedQuestions } : {}),
         ...(typeof item.authorName === 'string' ? { authorName: item.authorName } : {}),
         ...(typeof item.authorParticipantId === 'string' ? { authorParticipantId: item.authorParticipantId } : {}),
         ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
@@ -442,19 +565,107 @@ function IzoConversation({
     outbox.current = outbox.current.filter(item => !delivered.has(item.requestId));
     // A session refresh can acknowledge the turn before the original POST settles.
     if (active.current && delivered.has(active.current.requestId)) {
-      // The POST can still be flushing when the socket wins. Let it finish
-      // under its existing deadline and ignore the late result below.
+      // Continue revealing the authoritative saved answer,
+      // independently of network completion.
+      const requestId = active.current.requestId;
+
+      const userIndex = next.findIndex(item =>
+        item.role === 'user' &&
+        item.requestId === requestId &&
+        item.authorParticipantId === identity.id
+      );
+
+      const reply = next[userIndex + 1];
+
       active.current = null;
+
+      if (userIndex >= 0 && reply?.role === 'assistant' && reply.id) {
+        const previous = streamBuffer.current.slice(
+          0, streamPosition.current
+        );
+
+        if (!reply.text.startsWith(previous)) {
+          streamPosition.current = 0;
+          setStreamPreview('');
+        }
+
+        streamBuffer.current = reply.text;
+
+        if (streamPosition.current < reply.text.length) {
+          revealTarget.current = reply.id;
+          setRevealingMessageId(reply.id);
+        } else {
+          revealTarget.current = null;
+          setRevealingMessageId(null);
+          streamBuffer.current = '';
+          streamPosition.current = 0;
+          setStreamPreview('');
+        }
+      } else {
+        revealTarget.current = null;
+        setRevealingMessageId(null);
+        streamBuffer.current = '';
+        streamPosition.current = 0;
+        setStreamPreview('');
+      }
+
       setLoading(false);
     }
-    // Show a partial echo only once, retaining the local retry controls.
-    const pendingIds = new Set(outbox.current.map(item => item.requestId));
-    const merged = [...next.filter(item => !(item.role === 'user' && item.requestId &&
-      item.authorParticipantId === identity.id && pendingIds.has(item.requestId))), ...outbox.current];
+    // Preserve authoritative server order and local retry controls.
+    const remaining = [...outbox.current];
+
+    const merged = next.map(item => {
+      if (item.role !== 'user' || !item.requestId ||
+          item.authorParticipantId !== identity.id) return item;
+
+      const index = remaining.findIndex(
+        pending => pending.requestId === item.requestId,
+      );
+
+      if (index === -1) return item;
+
+      // Replace an incomplete server echo at its existing position.
+      return remaining.splice(index, 1)[0];
+    });
+
+    for (const pending of remaining) {
+      const index = merged.findIndex(item =>
+        item.role === 'user' &&
+        typeof item.createdAt === 'number' &&
+        typeof pending.createdAt === 'number' &&
+        item.createdAt > pending.createdAt
+      );
+
+      // Insert only before user messages, never inside a saved turn.
+      if (index === -1) {
+        merged.push(pending);
+      } else {
+        merged.splice(index, 0, pending);
+      }
+    }
     if (!sharedMode) privateMessages.current = merged;
-    setMessages(current => current.length === merged.length && current.every((item, index) =>
-      item === merged[index] || (item.id && item.id === merged[index].id &&
-        item.imageUrl === merged[index].imageUrl)) ? current : merged);
+    setMessages(current => current.length === merged.length && current.every((item, index) => {
+      const incoming = merged[index];
+
+      return item === incoming || (
+        Boolean(item.id) &&
+        item.id === incoming.id &&
+        item.requestId === incoming.requestId &&
+        item.role === incoming.role &&
+        item.mode === incoming.mode &&
+        item.text === incoming.text &&
+        item.imageUrl === incoming.imageUrl &&
+        item.attachmentId === incoming.attachmentId &&
+        item.authorName === incoming.authorName &&
+        item.authorParticipantId === incoming.authorParticipantId &&
+        item.createdAt === incoming.createdAt &&
+        item.failure === incoming.failure &&
+        item.retryAt === incoming.retryAt &&
+        item.retryFile === incoming.retryFile &&
+        JSON.stringify(item.analysis) === JSON.stringify(incoming.analysis) &&
+        JSON.stringify(item.sources) === JSON.stringify(incoming.sources)
+      );
+    }) ? current : merged);
     void hydrateMessageImages(merged, mode);
   };
 
@@ -713,6 +924,7 @@ useEffect(() => {
     attachmentControllers.current.clear();
     attachmentUrls.current.forEach((url) => URL.revokeObjectURL(url));
     attachmentUrls.current.clear();
+    localAttachmentPreviews.current.clear();
     attachmentRequests.current.clear();
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (modeToastTimer.current) clearTimeout(modeToastTimer.current);
@@ -753,8 +965,54 @@ if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
   };
 
 
+useEffect(() => {
+  if (!loading && !revealingMessageId) return;
+
+  const timer = window.setInterval(() => {
+    if (!active.current && !revealTarget.current) return;
+
+    const content = streamBuffer.current;
+    const remaining = content.length - streamPosition.current;
+
+    if (remaining <= 0) {
+      if (revealTarget.current) {
+        revealTarget.current = null;
+        setRevealingMessageId(null);
+        streamBuffer.current = '';
+        streamPosition.current = 0;
+        setStreamPreview('');
+      }
+      return;
+    }
+
+    const speed = remaining > 1800 ? 24
+      : remaining > 800 ? 18
+      : remaining > 120 ? 11
+      : remaining > 40 ? 7
+      : 5;
+
+    let next = Math.min(
+      content.length,
+      streamPosition.current + speed,
+    );
+
+    // Do not split Unicode surrogate pairs.
+    const last = content.charCodeAt(next - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) {
+      next--;
+    }
+
+    if (next <= streamPosition.current) return;
+
+    streamPosition.current = next;
+    setStreamPreview(content.slice(0, next));
+  }, 30);
+
+  return () => window.clearInterval(timer);
+}, [loading, revealingMessageId]);
+
 const submit = async (questionOverride?: string, retry?: Message) => {
-  if (active.current || loading || sharedLoading) return;
+  if (active.current || revealTarget.current || loading || sharedLoading) return;
   if (retry && (retry.mode !== mode || !outbox.current.includes(retry))) return;
   const requestImage = retry ? retry.retryFile : image;
   const question = retry?.text ?? (typeof questionOverride === 'string'
@@ -797,6 +1055,12 @@ const submit = async (questionOverride?: string, retry?: Message) => {
 
   const controller = new AbortController();
   active.current = { controller, requestId };
+  manuallyStopped.current = null;
+
+  streamBuffer.current = '';
+  streamPosition.current = 0;
+  setStreamPreview('');
+
   scheduleRecovery.current?.();
   let retryAt: number | undefined;
   const deadline = window.setTimeout(() => controller.abort(), requestImage ? 120_000 : 60_000);
@@ -821,16 +1085,22 @@ const submit = async (questionOverride?: string, retry?: Message) => {
         'X-INFLIX-Room-Code': roomCode,
         'X-INFLIX-Participant-Id': identity.id,
         'X-INFLIX-Participant-Token': identity.token,
+        Accept: requestImage
+          ? 'application/json'
+          : 'text/event-stream',
       },
       body: formData,
     });
 
-    const data: {
-      answer?: string;
-      analysis?: unknown;
-      error?: string;
-      session?: { id?: string; mode?: string; roomCode?: string; version?: number; messages?: Array<Record<string, unknown>> };
-    } = await response.json().catch(() => ({}));
+    const data: AiResponse = await readAiResponse(
+      response,
+      delta => {
+        if (active.current?.controller !== controller) return;
+        if (controller.signal.aborted) return;
+
+        streamBuffer.current += delta;
+      },
+    );
 
     if (!response.ok) {
       const seconds = Number(response.headers.get('Retry-After'));
@@ -869,7 +1139,9 @@ const submit = async (questionOverride?: string, retry?: Message) => {
     // A poll or socket update may already have confirmed this turn.
     if (active.current?.controller !== controller || !outbox.current.includes(optimisticMessage)) return;
     scheduleRecovery.current?.();
-    const failure = controller.signal.aborted
+    const failure = manuallyStopped.current === controller
+      ? 'Generation stopped. You can retry this message.'
+      : controller.signal.aborted
       ? 'The reply is taking longer than expected. It may still arrive.'
       : error instanceof TypeError ? 'Connection interrupted. Check your network and retry this message.'
       : error instanceof Error ? error.message : 'IZO could not send this message. Please retry.';
@@ -881,13 +1153,24 @@ const submit = async (questionOverride?: string, retry?: Message) => {
     window.clearTimeout(deadline);
     if (active.current?.controller === controller) {
       active.current = null;
+      streamBuffer.current = '';
+      streamPosition.current = 0;
+      setStreamPreview('');
       setLoading(false);
     }
   }
 };
 
+const stopGeneration = () => {
+  const current = active.current;
+  if (!current || current.controller.signal.aborted) return;
+
+  manuallyStopped.current = current.controller;
+  current.controller.abort();
+};
+
 const switchAiMode = () => {
-  if (loading) return;
+  if (loading || revealTarget.current) return;
   const nextShared = !sharedMode;
   shouldAutoScroll.current = true;
 
@@ -930,29 +1213,44 @@ const switchAiMode = () => {
     setPhase('closed');
   };
 
-  const renderResearchSources = (sources: VisualSource[]) => (
-    <section className="inflix-ai-research-sources" aria-label="Research sources">
-      <div className="inflix-ai-research-sources-heading">RESEARCH SOURCES</div>
-      <div className="inflix-ai-research-source-list">
-        {sources.map((source, index) => (
-          <a
-            className="inflix-ai-research-source"
-            href={source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            key={`${source.url}-${index}`}
-          >
-            <span className="inflix-ai-research-source-domain">{source.domain}</span>
-            <span className="inflix-ai-research-source-title">{source.title}</span>
-            <span className="inflix-ai-research-source-arrow" aria-hidden="true">↗</span>
-          </a>
-        ))}
-      </div>
-    </section>
-  );
+  const renderResearchSources = (sources: VisualSource[]) => {
+    const validSources = normalizeResearchSources(sources)
+      .filter((item, index, all) =>
+        all.findIndex(source => source.url === item.url) === index
+      );
+
+    if (!validSources.length) return null;
+
+    return (
+      <section className="izo-source-section" aria-label="Research sources">
+        <div className="izo-source-heading">SEARCH</div>
+        <div className="izo-source-list">
+          {validSources.map(source => (
+            <SourcePill key={source.url} source={source} />
+          ))}
+        </div>
+      </section>
+    );
+  };
 
   const renderReport = (analysis: VisualAnalysis) => {
     const uncertain = analysis.confidence === 'uncertain';
+
+    // Only short, meaningful metadata belongs in highlight pills.
+    const highlightPattern = /^(year|release year|genre|runtime|duration|category|platform)$/i;
+
+    const metadata = (analysis.metadata ?? []).filter(
+      item => item.label.trim() && item.value.trim()
+    );
+
+    const highlights = uncertain ? [] : metadata.filter(
+      item => highlightPattern.test(item.label.trim()) &&
+        item.value.length <= 60
+    ).slice(0, 4);
+
+    const details = metadata.filter(
+      item => !highlights.includes(item)
+    );
     const hasDetails = analysis.visibleText.length || analysis.facts.length ||
       analysis.metadata?.length || analysis.identities.length || analysis.sources.length;
     if (!hasDetails && !analysis.suggestedQuestions?.length && !uncertain) return null;
@@ -960,26 +1258,32 @@ const switchAiMode = () => {
       { label: 'Look closer', question: 'Which details in this image are the strongest clues?', type: 'normal' },
       { label: 'Try a match', question: 'Give your best tentative match for this image and explain the evidence.', type: 'normal' },
     ];
-    const validSources = analysis.sources.filter((item) =>
-      typeof item.url === 'string' && /^https?:\/\//i.test(item.url),
-    );
+    const validSources = normalizeResearchSources(analysis.sources)
+      .filter((item, index, all) =>
+        all.findIndex(source => source.url === item.url) === index
+      )
+      .slice(0, 4);
     const searchQuery = encodeURIComponent((uncertain ? analysis.objects.slice(0, 4) : [analysis.title, analysis.source]).filter(Boolean).join(' '));
 
     return (
       <section className="inflix-ai-report" aria-label="Visual intelligence report">
         {!uncertain && <div className="inflix-ai-report-primary">
-          <span className="inflix-ai-report-eyebrow">VISUAL ANALYSIS</span>
           <div className="inflix-ai-report-title">{analysis.title || 'Visual analysis'}</div>
-          <div className="inflix-ai-report-meta">
-            {[analysis.category, analysis.source].filter(Boolean).join(' · ') || 'Image analysis'}
-          </div>
+          {highlights.length > 0 && (
+            <div className="inflix-ai-report-pills">
+              {highlights.map((item, index) => (
+                <span className="inflix-ai-report-pill" key={`highlight-${index}`}>
+                  {item.value}
+                </span>
+              ))}
+            </div>
+          )}
         </div>}
 
-        {analysis.metadata && analysis.metadata.length > 0 && (
+        {details.length > 0 && (
           <div className="inflix-ai-report-section">
-            <strong>KEY DETAILS</strong>
             <div className="inflix-ai-report-metadata">
-              {analysis.metadata.map((item, index) => (
+              {details.map((item, index) => (
                 <div className="inflix-ai-report-metadata-item" key={`metadata-${index}`}>
                   <span>{item.label}</span>
                   <strong>{item.value}</strong>
@@ -1006,10 +1310,10 @@ const switchAiMode = () => {
         {analysis.identities.length > 0 && (
           <div className="inflix-ai-report-section">
             <strong>RECOGNIZED SUBJECTS</strong>
-            <div className="inflix-ai-report-pills">
-              {analysis.identities.map((item, index) => (
-                <span className="inflix-ai-report-pill" key={`identity-${index}`}>{item}</span>
-              ))}
+            <div className="inflix-ai-report-metadata">
+              <div className="inflix-ai-report-metadata-item">
+                {analysis.identities.join(', ')}
+              </div>
             </div>
           </div>
         )}
@@ -1043,23 +1347,23 @@ const switchAiMode = () => {
         )}
 
 
-        {(validSources.length > 0 || searchQuery) && <div className="inflix-ai-report-section inflix-ai-report-references">
-          <strong>{validSources.length ? 'REFERENCES' : 'SEARCH'}</strong>
-          {validSources.length > 0 ? validSources.map((item, index) => (
-            <a className="inflix-ai-report-source" href={item.url} target="_blank" rel="noopener noreferrer" key={`${item.url}-${index}`}>
-              <span className="inflix-ai-report-source-copy">
-                <span className="inflix-ai-report-source-domain">{item.domain || "External source"}</span>
-                <span className="inflix-ai-report-source-title">{item.title || item.domain || item.url}</span>
-              </span>
-              <span className="inflix-ai-report-source-arrow" aria-hidden="true">⤴</span>
-            </a>
-          )) : null}
-          {searchQuery && (
-            <a className="inflix-ai-report-source" href={`https://www.google.com/search?q=${searchQuery}`} target="_blank" rel="noopener noreferrer">
-              Search the web for this subject ⤴
-            </a>
-          )}
-        </div>}
+        {(validSources.length > 0 || searchQuery) && (
+          <section className="izo-source-section" aria-label="Visual research sources">
+            <div className="izo-source-heading">SEARCH</div>
+            <div className="izo-source-list">
+              {validSources.map(source => (
+                <SourcePill key={source.url} source={source} />
+              ))}
+              {!validSources.length && searchQuery && (
+                <SourcePill source={{
+                  title: 'Search the web for this subject',
+                  url: `https://www.google.com/search?q=${searchQuery}`,
+                  domain: 'google.com',
+                }} />
+              )}
+            </div>
+          </section>
+        )}
 
         {suggestions.length > 0 && (
           <div className="inflix-ai-report-section">
@@ -1147,6 +1451,7 @@ const switchAiMode = () => {
         type="button"
         className={`inflix-ai-mode-icon ${sharedMode ? 'is-shared' : 'is-private'}`}
         onClick={switchAiMode}
+        disabled={loading || Boolean(revealingMessageId)}
         aria-label={sharedMode ? 'Switch to Private AI' : 'Switch to Room AI'}
         title={sharedMode ? 'Switch to Private AI' : 'Switch to Room AI'}
         aria-pressed={sharedMode}
@@ -1211,14 +1516,69 @@ const switchAiMode = () => {
                   </div>
                 ) : (
                   <div className="inflix-ai-assistant-message" key={message.id || `${message.mode || 'chat'}-${index}`}>
-                    <FormattedMessage text={message.text} sources={message.sources} allowLinks />
-                    {message.analysis && renderReport(message.analysis)}
-                    {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
+                    {revealingMessageId && message.id === revealingMessageId ? (
+                      <FormattedMessage
+                        text={streamPreview}
+                        sources={message.sources}
+                        allowLinks={false}
+                      />
+                    ) : (
+                      <>
+                        <FormattedMessage text={message.text} sources={message.sources} allowLinks />
+                        {message.analysis && renderReport(message.analysis)}
+                        {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
+                        {!message.analysis &&
+                          message.suggestedQuestions &&
+                          message.suggestedQuestions.length > 0 && (
+                            <div className="inflix-ai-report-section">
+                              <div className="inflix-ai-report-explore-heading">
+                                <strong>EXPLORE FURTHER</strong>
+                              </div>
+                              <div className="inflix-ai-report-question-list">
+                                {message.suggestedQuestions.slice(0, 3).map((item, index) => (
+                                  <button
+                                    className="inflix-ai-report-question"
+                                    type="button"
+                                    key={`chat-suggestion-${index}`}
+                                    disabled={
+                                      loading ||
+                                      sharedLoading ||
+                                      Boolean(revealingMessageId)
+                                    }
+                                    onClick={() => {
+                                      void submit(item.question);
+                                    }}
+                                  >
+                                    <span className="inflix-ai-report-question-label">
+                                      {item.label}
+                                    </span>
+                                    <span
+                                      className="inflix-ai-report-question-arrow"
+                                      aria-hidden="true"
+                                    >⤵</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                      </>
+                    )}
                   </div>
                 )
               ))}
 
-              {loading && <div className="inflix-ai-assistant-message">IZO is thinking...</div>}
+              {loading && !revealingMessageId && (
+                <div className="inflix-ai-assistant-message inflix-ai-live-message">
+                  {streamPreview ? (
+                    <FormattedMessage
+                      text={streamPreview}
+                      allowLinks={false}
+                    />
+                  ) : (
+                    <span>IZO is thinking...</span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className={`chat-composer-wrap inflix-ai-composer-wrap${image && objectUrl.current ? ' has-pending-image' : ''}`}>
@@ -1251,15 +1611,32 @@ const switchAiMode = () => {
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();
-                      if (!loading && (prompt.trim() || image)) void submit();
+                      if (!loading && !revealingMessageId && (prompt.trim() || image)) void submit();
                     }
                   }}
                   rows={1}
                   maxLength={1500}
                 />
-                <button className="send-message" type="submit" disabled={loading || sharedLoading || (!prompt.trim() && !image)} aria-label="Send message">
-                  <Send size={17} />
-                </button>
+                {loading ? (
+                  <button
+                    className="send-message"
+                    type="button"
+                    onClick={stopGeneration}
+                    aria-label="Stop generation"
+                    title="Stop generation"
+                  >
+                    <Square size={14} fill="currentColor" strokeWidth={1.5} />
+                  </button>
+                ) : (
+                  <button
+                    className="send-message"
+                    type="submit"
+                    disabled={sharedLoading || Boolean(revealingMessageId) || (!prompt.trim() && !image)}
+                    aria-label="Send message"
+                  >
+                    <Send size={17} />
+                  </button>
+                )}
               </form>
             </div>
           </main>

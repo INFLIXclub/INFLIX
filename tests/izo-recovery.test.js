@@ -164,3 +164,359 @@ test('valid JPEG survives malformed primary output and a timed-out fallback stay
   assert.equal(cleanup.mock.callCount(),2);
   assert.equal(calls,8);
 });
+
+function streamingResponse() {
+  return {
+    ...response(),
+    frames: [],
+    flushHeaders() {},
+    write(frame) {
+      this.frames.push(frame);
+      return true;
+    },
+    end() {
+      this.writableEnded = true;
+    },
+  };
+}
+
+function parseStreamFrames(res) {
+  return res.frames.map(frame => {
+    const [event, data] = frame.split('\n');
+
+    return {
+      event: event.slice(7),
+      data: JSON.parse(data.slice(6)),
+    };
+  });
+}
+
+test('streamed turns persist once and replay without regeneration', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis({ port: 6398 });
+  const aiSessions = createAiSessionStore(redis);
+  const roomCode = 'ABC234';
+  const participantId = randomUUID();
+
+  for (const mode of ['private', 'shared']) {
+    const requestId = randomUUID();
+    let generations = 0;
+
+    const req = {
+      aiSessions,
+      aiRoomCode: roomCode,
+      aiParticipant: {
+        id: participantId,
+        name: 'Tester',
+      },
+      headers: { accept: 'text/event-stream' },
+      body: {
+        mode,
+        requestId,
+        question: 'Hello',
+      },
+      aiChatWithInflix: async ({ onDelta }) => {
+        generations++;
+
+        await onDelta('Hey');
+        await onDelta(' there.');
+
+        return 'Hey there.';
+      },
+    };
+
+    const first = streamingResponse();
+    await aiHandler(req, first);
+
+    const events = parseStreamFrames(first);
+
+    assert.deepEqual(
+      events.map(item => item.event),
+      ['delta', 'delta', 'done'],
+    );
+
+    assert.equal(events.at(-1).data.answer, 'Hey there.');
+    assert.equal(events.at(-1).data.session.messages.length, 2);
+    assert.equal(first.writableEnded, true);
+
+    const replay = streamingResponse();
+    await aiHandler(req, replay);
+
+    const replayEvents = parseStreamFrames(replay);
+
+    assert.deepEqual(
+      replayEvents.map(item => item.event),
+      ['done'],
+    );
+
+    assert.equal(generations, 1);
+    assert.equal(replayEvents[0].data.session.messages.length, 2);
+  }
+});
+
+test('interrupted streams never persist incomplete turns', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis({ port: 6399 });
+  const aiSessions = createAiSessionStore(redis);
+  const roomCode = 'ABC234';
+  const participantId = randomUUID();
+
+  const res = streamingResponse();
+
+  await aiHandler({
+    aiSessions,
+    aiRoomCode: roomCode,
+    aiParticipant: {
+      id: participantId,
+      name: 'Tester',
+    },
+    headers: { accept: 'text/event-stream' },
+    body: {
+      mode: 'private',
+      requestId: randomUUID(),
+      question: 'Hello',
+    },
+    aiChatWithInflix: async ({ onDelta }) => {
+      await onDelta('Partial response');
+
+      throw Object.assign(
+        new Error('Provider interrupted'),
+        { status: 502 },
+      );
+    },
+  }, res);
+
+  assert.deepEqual(
+    parseStreamFrames(res).map(item => item.event),
+    ['delta', 'error'],
+  );
+
+  const saved = await aiSessions.getSession({
+    roomCode,
+    mode: 'private',
+    participantId,
+  });
+
+  assert.equal(saved?.messages?.length || 0, 0);
+  assert.equal(res.writableEnded, true);
+});
+
+
+for (const mode of ['private', 'shared']) {
+  test(`truncated ${mode} turns retry safely without duplicate messages`, async t => {
+    t.mock.method(console, 'info', () => {});
+
+    const redis = new Redis({
+      port: mode === 'private' ? 6401 : 6402,
+    });
+
+    const aiSessions = createAiSessionStore(redis);
+    const roomCode = 'ABC234';
+    const participantId = randomUUID();
+    const requestId = randomUUID();
+
+    let generations = 0;
+
+    const req = {
+      aiSessions,
+      aiRoomCode: roomCode,
+      aiParticipant: {
+        id: participantId,
+        name: 'Tester',
+      },
+      headers: { accept: 'text/event-stream' },
+      body: {
+        mode,
+        requestId,
+        question: 'Recommend three movies',
+      },
+      aiChatWithInflix: async ({ onDelta, history }) => {
+        generations++;
+
+        assert.equal(history.length, 0);
+
+        if (generations === 1) {
+          await onDelta('Unfinished recommendation');
+
+          throw Object.assign(
+            new Error('Provider reached its completion token limit'),
+            {
+              status: 502,
+              code: 'completion_truncated',
+              partialStream: true,
+            },
+          );
+        }
+
+        await onDelta('Complete recommendation.');
+
+        return 'Complete recommendation.';
+      },
+    };
+
+    const failed = streamingResponse();
+    await aiHandler(req, failed);
+
+    const failedEvents = parseStreamFrames(failed);
+
+    assert.deepEqual(
+      failedEvents.map(item => item.event),
+      ['delta', 'error'],
+    );
+
+    assert.equal(failedEvents.at(-1).data.retryable, true);
+    assert.equal(failed.writableEnded, true);
+
+    const sessionKey = {
+      roomCode,
+      mode,
+      participantId,
+    };
+
+    const beforeRetry = await aiSessions.getSession(sessionKey);
+
+    assert.equal(beforeRetry?.messages?.length || 0, 0);
+
+    const retry = streamingResponse();
+    await aiHandler(req, retry);
+
+    const retryEvents = parseStreamFrames(retry);
+
+    assert.deepEqual(
+      retryEvents.map(item => item.event),
+      ['delta', 'done'],
+    );
+
+    assert.equal(
+      retryEvents.at(-1).data.answer,
+      'Complete recommendation.',
+    );
+
+    const saved = await aiSessions.getSession(sessionKey);
+
+    assert.equal(saved.messages.length, 2);
+
+    assert.deepEqual(
+      saved.messages.map(message => message.content),
+      ['Recommend three movies', 'Complete recommendation.'],
+    );
+
+    const replay = streamingResponse();
+    await aiHandler(req, replay);
+
+    assert.deepEqual(
+      parseStreamFrames(replay).map(item => item.event),
+      ['done'],
+    );
+
+    assert.equal(generations, 2);
+
+    const final = await aiSessions.getSession(sessionKey);
+
+    assert.equal(final.messages.length, 2);
+  });
+}
+
+for (const mode of ['private', 'shared']) {
+  test(`contextual research preserves original messages in ${mode} mode`, async t => {
+    t.mock.method(console, 'info', () => {});
+
+    const redis = new Redis({
+      port: mode === 'private' ? 6411 : 6412,
+    });
+
+    const aiSessions = createAiSessionStore(redis);
+    const roomCode = 'ABC234';
+    const alice = randomUUID();
+    const bob = randomUUID();
+
+    const searches = [];
+    const generations = [];
+
+    const evidence = [{
+      title: 'Mock entertainment release evidence',
+      url: 'https://example.com/releases',
+      domain: 'example.com',
+      snippet: 'Mock evidence for testing contextual research.',
+    }];
+
+    async function send(participantId, question) {
+      const res = response();
+
+      await aiHandler({
+        aiSessions,
+        aiRoomCode: roomCode,
+        aiParticipant: {
+          id: participantId,
+          name: 'Tester',
+        },
+        body: {
+          mode,
+          requestId: randomUUID(),
+          question,
+        },
+        aiSearchEntertainment: async query => {
+          searches.push(query);
+          return evidence;
+        },
+        aiChatWithInflix: async input => {
+          generations.push(input);
+          return 'Mock IZO response.';
+        },
+      }, res);
+
+      assert.equal(res.statusCode, 200);
+      return res.body;
+    }
+
+    // Ordinary recommendations must not trigger research.
+    await send(alice, 'Recommend psychological thriller movies');
+
+    assert.equal(searches.length, 0);
+    assert.deepEqual(generations.at(-1).researchResults, []);
+
+    // A temporal follow-up should inherit entertainment context.
+    await send(alice, 'in 2025');
+
+    assert.equal(searches.length, 1);
+    assert.match(searches[0], /psychological thriller movies/i);
+    assert.match(searches[0], /2025/);
+
+    const generation = generations.at(-1);
+
+    assert.equal(generation.question, 'in 2025');
+    assert.deepEqual(generation.researchResults, evidence);
+
+    assert.ok(generation.history.some(message =>
+      message.role === 'user' &&
+      message.content === 'Recommend psychological thriller movies'
+    ));
+
+    const saved = await aiSessions.getSession({
+      roomCode,
+      mode,
+      participantId: alice,
+    });
+
+    assert.equal(saved.messages.length, 4);
+    assert.equal(saved.messages.at(-2).content, 'in 2025');
+    assert.equal(saved.messages.at(-1).content, 'Mock IZO response.');
+
+    // A different private participant or a newly joined shared
+    // participant must not inherit Alice's earlier context.
+    await send(bob, 'in 2025');
+
+    assert.equal(searches.length, 1);
+    assert.equal(generations.at(-1).history.length, 0);
+    assert.deepEqual(generations.at(-1).researchResults, []);
+
+    // Unrelated conversation must not trigger contextual research.
+    await send(alice, 'Explain inflation');
+    await send(alice, 'in 2025');
+
+    assert.equal(searches.length, 1);
+    assert.deepEqual(generations.at(-1).researchResults, []);
+  });
+}

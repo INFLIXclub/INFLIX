@@ -1,5 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { normalizeAiSources } from './sources.js';
+import { normalizeSuggestedQuestions } from './suggestions.js';
 
 const DEFAULT_TTL_SECONDS = null;
 const DEFAULT_MAX_MESSAGES = null;
@@ -182,6 +183,7 @@ export function createMemoryAiSessionStore({
     attachmentIds = [],
     analysis = null,
     sources = [],
+    suggestedQuestions = [],
   }) {
     if (!['user', 'assistant'].includes(role)) throw new Error('Invalid AI message role.');
     if (typeof content !== 'string' || content.length > 12000) throw new Error('Invalid AI message content.');
@@ -205,6 +207,13 @@ export function createMemoryAiSessionStore({
         attachmentIds,
         ...(analysis && typeof analysis === 'object' ? { analysis } : {}),
         ...(role === 'assistant' && normalizeAiSources(sources).length ? { sources: normalizeAiSources(sources) } : {}),
+        ...(role === 'assistant' &&
+            normalizeSuggestedQuestions(suggestedQuestions).length
+          ? {
+              suggestedQuestions:
+                normalizeSuggestedQuestions(suggestedQuestions),
+            }
+          : {}),
         createdAt: now,
         status: 'complete',
       };
@@ -246,6 +255,13 @@ export function createMemoryAiSessionStore({
           attachmentIds,
           ...(input.analysis && typeof input.analysis === 'object' ? { analysis: input.analysis } : {}),
           ...(input.role === 'assistant' && normalizeAiSources(input.sources).length ? { sources: normalizeAiSources(input.sources) } : {}),
+          ...(input.role === 'assistant' &&
+              normalizeSuggestedQuestions(input.suggestedQuestions).length
+            ? {
+                suggestedQuestions:
+                  normalizeSuggestedQuestions(input.suggestedQuestions),
+              }
+            : {}),
           createdAt: Date.now(),
           status: 'complete',
         };

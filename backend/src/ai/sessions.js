@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withRedisAiLock, withRedisAiRoomLock } from './redisLock.js';
 import { normalizeAiSources } from './sources.js';
+import { normalizeSuggestedQuestions } from './suggestions.js';
 
 const PREFIX = 'inflix:ai:v1';
 const DEFAULT_TTL_SECONDS = 6 * 60 * 60;
@@ -222,6 +223,13 @@ export function createAiSessionStore(redis, {
           attachmentIds: input.attachmentIds || [],
           ...(input.analysis && typeof input.analysis === 'object' ? { analysis: input.analysis } : {}),
           ...(input.role === 'assistant' && normalizeAiSources(input.sources).length ? { sources: normalizeAiSources(input.sources) } : {}),
+          ...(input.role === 'assistant' &&
+              normalizeSuggestedQuestions(input.suggestedQuestions).length
+            ? {
+                suggestedQuestions:
+                  normalizeSuggestedQuestions(input.suggestedQuestions),
+              }
+            : {}),
           createdAt: Date.now(), status: 'complete',
         });
       }

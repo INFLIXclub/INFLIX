@@ -3042,3 +3042,686 @@
   .inflix-ai .inflix-ai-welcome h2 { margin-bottom: 6px; font-size: 18px; }
   .inflix-ai .inflix-ai-suggestions button { padding: 6px 5px; font-size: 11px; }
 }
+
+
+/* IZO — clean conversational visual responses */
+
+.inflix-ai .inflix-ai-report-primary {
+  width: 100%;
+  padding: 0;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.inflix-ai .inflix-ai-report-eyebrow {
+  display: none;
+}
+
+.inflix-ai .inflix-ai-report-title {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -.025em;
+}
+
+.inflix-ai .inflix-ai-report-metadata {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item {
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span {
+  color: #ececf0;
+  font-size: inherit;
+  font-weight: 650;
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > span::after {
+  content: ": ";
+}
+
+.inflix-ai .inflix-ai-report-metadata-item > strong {
+  color: #d7d9df;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+}
+
+.inflix-ai .inflix-ai-report-facts {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.inflix-ai .inflix-ai-report-pill {
+  min-height: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.inflix-ai .inflix-ai-report-source {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+}
+
+.inflix-ai .inflix-ai-report-source-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inflix-ai .inflix-ai-report-source-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inflix-ai .inflix-ai-report-question-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.inflix-ai .inflix-ai-report-question-list
+.inflix-ai-report-question {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #30353d;
+  font-size: 11px;
+  font-weight: 450;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .inflix-ai-report-title {
+    font-size: 17px;
+  }
+
+  .inflix-ai .inflix-ai-report-source-domain {
+    max-width: 85px;
+  }
+}
+
+
+/* IZO — unified research source pills */
+
+.inflix-ai .izo-source-section {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-top: 12px;
+}
+
+.inflix-ai .izo-source-heading {
+  margin-bottom: 7px;
+  color: #92949c;
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: .08em;
+  line-height: 1.4;
+}
+
+.inflix-ai .izo-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.inflix-ai .izo-source-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 11px;
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 999px;
+  background: transparent;
+  color: #d7d9df;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease;
+}
+
+.inflix-ai .izo-source-pill-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: #999da6;
+}
+
+.inflix-ai .izo-source-pill-icon img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.inflix-ai .izo-source-pill-title {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.inflix-ai .izo-source-pill-arrow {
+  flex: 0 0 13px;
+  color: #92949c;
+  transition: color 180ms ease;
+}
+
+.inflix-ai .izo-source-pill:hover {
+  background: rgb(255 255 255 / 4%);
+  border-color: rgb(255 255 255 / 17%);
+  color: #ececf0;
+  text-decoration: none;
+}
+
+.inflix-ai .izo-source-pill:hover .izo-source-pill-arrow {
+  color: #ececf0;
+}
+
+.inflix-ai .izo-source-pill:focus-visible {
+  outline: 2px solid #e96b7d;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .inflix-ai .izo-source-pill {
+    height: 32px;
+    padding-inline: 10px;
+  }
+}
+
+
+/* IZO — compact floating glass layout */
+
+.inflix-ai .inflix-ai-panel {
+  --izo-header-height: 44px;
+  --izo-composer-space: 76px;
+  position: relative;
+}
+
+/* Compact glass header — above the scrolling conversation */
+
+.inflix-ai .inflix-ai-panel > .inflix-ai-header {
+  position: absolute !important;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: var(--izo-header-height);
+  min-height: var(--izo-header-height) !important;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 18px;
+  background: rgb(25 27 31 / 68%) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Let messages occupy the full panel height */
+
+.inflix-ai .inflix-ai-content,
+.inflix-ai .inflix-ai-conversation {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.inflix-ai .inflix-ai-messages {
+  padding-top: calc(var(--izo-header-height) + 12px) !important;
+  padding-bottom: var(--izo-composer-space) !important;
+  scroll-padding-top: var(--izo-header-height);
+  scroll-padding-bottom: var(--izo-composer-space);
+
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 12px,
+    black 100%
+  );
+
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 12px,
+    black 100%
+  );
+}
+
+/* Floating composer — no surrounding footer strip */
+
+.inflix-ai .chat-composer-wrap.inflix-ai-composer-wrap {
+  position: absolute !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  z-index: 8;
+  height: auto !important;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 10px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+/* Only the actual typing pill receives the glass effect */
+
+.inflix-ai .chat-composer.inflix-ai-composer {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  background: rgb(38 40 46 / 76%) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  pointer-events: auto;
+}
+
+.inflix-ai .chat-composer.inflix-ai-composer:focus-within {
+  background: rgb(42 44 50 / 82%) !important;
+}
+
+/* Preserve attachment controls */
+
+.inflix-ai .inflix-ai-mobile-image-preview {
+  pointer-events: auto;
+}
+
+/* Reserve additional scrolling space for expanded input */
+
+.inflix-ai .inflix-ai-panel:has(.inflix-ai-composer.is-expanded) {
+  --izo-composer-space: 160px;
+}
+
+.inflix-ai .inflix-ai-panel:has(.has-pending-image) {
+  --izo-composer-space: 220px;
+}
+
+.inflix-ai .inflix-ai-panel:has(
+  .has-pending-image .inflix-ai-composer.is-expanded
+) {
+  --izo-composer-space: 300px;
+}
+
+/* Mobile — same floating layout, compact spacing */
+
+@media (max-width: 640px) {
+  .inflix-ai-mobile .inflix-ai-panel > .inflix-ai-header {
+    padding: 0 12px;
+  }
+
+  .inflix-ai-mobile .chat-composer-wrap.inflix-ai-composer-wrap {
+    padding-bottom: 8px;
+  }
+}
+
+/* Preserve starter prompts on short screens */
+
+@media (max-height: 610px) {
+  .inflix-ai .inflix-ai-messages:has(.inflix-ai-welcome) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+
+/* IZO — seamless glass refinement */
+
+/* Lighter glass with a feathered lower edge */
+
+.inflix-ai .inflix-ai-panel > .inflix-ai-header {
+  background: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  isolation: isolate;
+}
+
+.inflix-ai .inflix-ai-panel > .inflix-ai-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -18px;
+  z-index: -1;
+  pointer-events: none;
+
+  background: linear-gradient(
+    to bottom,
+    rgb(25 27 31 / 62%) 0%,
+    rgb(25 27 31 / 48%) 48%,
+    rgb(25 27 31 / 20%) 76%,
+    transparent 100%
+  );
+
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 42%,
+    transparent 100%
+  );
+
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 42%,
+    transparent 100%
+  );
+}
+
+/* Smooth message disappearance at both edges */
+
+.inflix-ai .inflix-ai-messages {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgb(0 0 0 / 18%) 16px,
+    rgb(0 0 0 / 45%) 30px,
+    rgb(0 0 0 / 82%) 48px,
+    black 66px,
+    black calc(100% - 72px),
+    rgb(0 0 0 / 65%) calc(100% - 42px),
+    rgb(0 0 0 / 18%) calc(100% - 14px),
+    transparent 100%
+  ) !important;
+
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgb(0 0 0 / 18%) 16px,
+    rgb(0 0 0 / 45%) 30px,
+    rgb(0 0 0 / 82%) 48px,
+    black 66px,
+    black calc(100% - 72px),
+    rgb(0 0 0 / 65%) calc(100% - 42px),
+    rgb(0 0 0 / 18%) calc(100% - 14px),
+    transparent 100%
+  ) !important;
+}
+
+/* Lighter floating composer glass */
+
+.inflix-ai .chat-composer.inflix-ai-composer {
+  background: rgb(38 40 46 / 62%) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.inflix-ai .chat-composer.inflix-ai-composer:focus-within {
+  background: rgb(42 44 50 / 70%) !important;
+}
+
+/* Mobile alignment and rounded-edge clipping */
+
+.inflix-ai-mobile .inflix-ai-panel {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.inflix-ai-mobile .inflix-ai-panel > .inflix-ai-header {
+  --izo-header-height: 40px;
+  padding-bottom: 2px;
+}
+
+.inflix-ai-mobile .inflix-ai-content,
+.inflix-ai-mobile .inflix-ai-conversation {
+  border-radius: inherit;
+}
+
+/* Keep the welcome screen fully readable */
+
+.inflix-ai .inflix-ai-messages:has(.inflix-ai-welcome) {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+
+
+/* IZO — mobile seamless edge correction */
+
+.inflix-ai.inflix-ai-mobile {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.inflix-ai.inflix-ai-mobile .inflix-ai-panel {
+  --izo-header-height: 36px;
+  border-radius: inherit !important;
+  overflow: hidden;
+  isolation: auto;
+}
+
+.inflix-ai.inflix-ai-mobile .inflix-ai-backdrop {
+  border-radius: inherit;
+}
+
+/* Remove unnecessary nested rounded clipping */
+
+.inflix-ai.inflix-ai-mobile .inflix-ai-content,
+.inflix-ai.inflix-ai-mobile .inflix-ai-conversation {
+  border-radius: 0 !important;
+}
+
+/* Compact mobile header */
+
+.inflix-ai.inflix-ai-mobile
+.inflix-ai-panel > .inflix-ai-header {
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px !important;
+  flex: none !important;
+  padding: 0 12px 2px !important;
+
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+
+  isolation: auto;
+}
+
+/* Remove the extended rectangular glass layer */
+
+.inflix-ai.inflix-ai-mobile
+.inflix-ai-panel > .inflix-ai-header::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* One continuous feathered fade — no hard boundary */
+
+.inflix-ai.inflix-ai-mobile .inflix-ai-messages {
+  padding-top: 48px !important;
+
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 6%) 0px,
+    rgb(0 0 0 / 12%) 12px,
+    rgb(0 0 0 / 26%) 24px,
+    rgb(0 0 0 / 48%) 36px,
+    rgb(0 0 0 / 76%) 48px,
+    rgb(0 0 0 / 94%) 60px,
+    black 70px,
+    black calc(100% - 66px),
+    rgb(0 0 0 / 55%) calc(100% - 40px),
+    rgb(0 0 0 / 12%) calc(100% - 12px),
+    transparent 100%
+  ) !important;
+
+  mask-image: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 6%) 0px,
+    rgb(0 0 0 / 12%) 12px,
+    rgb(0 0 0 / 26%) 24px,
+    rgb(0 0 0 / 48%) 36px,
+    rgb(0 0 0 / 76%) 48px,
+    rgb(0 0 0 / 94%) 60px,
+    black 70px,
+    black calc(100% - 66px),
+    rgb(0 0 0 / 55%) calc(100% - 40px),
+    rgb(0 0 0 / 12%) calc(100% - 12px),
+    transparent 100%
+  ) !important;
+}
+
+/* Prevent nested background layers from exposing corners */
+
+.inflix-ai.inflix-ai-mobile .inflix-ai-content,
+.inflix-ai.inflix-ai-mobile .inflix-ai-conversation,
+.inflix-ai.inflix-ai-mobile .inflix-ai-messages {
+  background: transparent !important;
+}
+
+/* Preserve the welcome screen */
+
+.inflix-ai.inflix-ai-mobile
+.inflix-ai-messages:has(.inflix-ai-welcome) {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+
+
+/* IZO — desktop seamless disappearing effect */
+
+.inflix-ai.inflix-ai-desktop
+.inflix-ai-panel > .inflix-ai-header {
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  isolation: auto;
+}
+
+/* Remove the rectangular glass overlay */
+
+.inflix-ai.inflix-ai-desktop
+.inflix-ai-panel > .inflix-ai-header::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* Exact same disappearing effect as mobile */
+
+.inflix-ai.inflix-ai-desktop .inflix-ai-messages {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 6%) 0px,
+    rgb(0 0 0 / 12%) 12px,
+    rgb(0 0 0 / 26%) 24px,
+    rgb(0 0 0 / 48%) 36px,
+    rgb(0 0 0 / 76%) 48px,
+    rgb(0 0 0 / 94%) 60px,
+    black 70px,
+    black calc(100% - 66px),
+    rgb(0 0 0 / 55%) calc(100% - 40px),
+    rgb(0 0 0 / 12%) calc(100% - 12px),
+    transparent 100%
+  ) !important;
+
+  mask-image: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 6%) 0px,
+    rgb(0 0 0 / 12%) 12px,
+    rgb(0 0 0 / 26%) 24px,
+    rgb(0 0 0 / 48%) 36px,
+    rgb(0 0 0 / 76%) 48px,
+    rgb(0 0 0 / 94%) 60px,
+    black 70px,
+    black calc(100% - 66px),
+    rgb(0 0 0 / 55%) calc(100% - 40px),
+    rgb(0 0 0 / 12%) calc(100% - 12px),
+    transparent 100%
+  ) !important;
+}
+
+/* Preserve welcome screen visibility */
+
+.inflix-ai.inflix-ai-desktop
+.inflix-ai-messages:has(.inflix-ai-welcome) {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+
+/* IZO — mobile sparkle alignment */
+
+.inflix-ai.inflix-ai-mobile
+> .inflix-ai-panel
+> .inflix-ai-header
+> .inflix-ai-brand
+> button.inflix-ai-close {
+  position: relative !important;
+  top: 3px !important;
+  left: 3px !important;
+}
+
+.inflix-ai.inflix-ai-mobile
+> .inflix-ai-panel
+> .inflix-ai-header
+> .inflix-ai-brand
+> button.inflix-ai-close
+.inflix-ai-trigger-accent {
+  top: -2px !important;
+  right: -2px !important;
+}
+
+/* IZO — desktop sparkle alignment */
+
+.inflix-ai.inflix-ai-desktop
+> .inflix-ai-panel
+> .inflix-ai-header
+> .inflix-ai-brand
+> button.inflix-ai-close {
+  position: relative !important;
+  top: 3px !important;
+  left: 3px !important;
+}
+
+.inflix-ai.inflix-ai-desktop
+> .inflix-ai-panel
+> .inflix-ai-header
+> .inflix-ai-brand
+> button.inflix-ai-close
+.inflix-ai-trigger-accent {
+  top: -2px !important;
+  right: -2px !important;
+}

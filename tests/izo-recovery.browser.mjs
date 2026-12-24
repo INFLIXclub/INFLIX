@@ -29,9 +29,102 @@ try {
     window.fetch = async (url, { body, signal }) => {
       const mode = body?.get('mode') || new URL(url, location.href).searchParams.get('mode');
       const messages = sessions[mode];
+
+      if (new URL(url, location.href).pathname === '/api/ai/attachment') {
+        window.attachmentFetches = (window.attachmentFetches || 0) + 1;
+
+        if (window.delayAttachment) {
+          await new Promise(resolve => {
+            window.releaseAttachment = resolve;
+          });
+        }
+
+        const bytes = Uint8Array.from(
+          atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),
+          char => char.charCodeAt(0),
+        );
+
+        return new Response(bytes, {
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+
       if (!body) window.polls++;
       if (body) {
         const requestId = body.get('requestId');
+        if (window.streamScenario) {
+          const question = body.get('question');
+          const scenario = window.streamScenario;
+
+          window.streamAttempts ||= [];
+          window.streamAttempts.push(requestId);
+
+          const encoder = new TextEncoder();
+
+          const stream = new ReadableStream({
+            start(controller) {
+              const emit = (event, data) => controller.enqueue(
+                encoder.encode(
+                  'event: ' + event + '\n' +
+                  'data: ' + JSON.stringify(data) + '\n\n'
+                )
+              );
+
+              emit('delta', { content: 'Streaming preview.' });
+
+              const timer = setTimeout(() => {
+                if (scenario === 'interrupt') {
+                  emit('error', {
+                    error: 'IZO could not finish the response. Please retry.',
+                    code: 'AI_STREAM_INTERRUPTED',
+                    retryable: true,
+                  });
+                } else {
+                  const answer = 'Streaming preview. Complete answer.';
+
+                  messages.push(
+                    {
+                      id: requestId,
+                      requestId,
+                      role: 'user',
+                      content: question,
+                      createdAt: Date.now(),
+                      authorParticipantId: 'me',
+                    },
+                    {
+                      id: crypto.randomUUID(),
+                      requestId,
+                      role: 'assistant',
+                      content: answer,
+                      authorParticipantId: 'me',
+                    },
+                  );
+
+                  emit('done', {
+                    answer,
+                    session: {
+                      mode,
+                      messages,
+                      version: messages.length,
+                    },
+                  });
+                }
+
+                controller.close();
+              }, scenario === 'stop' ? 30000 : 2000);
+
+              signal.addEventListener('abort', () => {
+                clearTimeout(timer);
+                controller.error(signal.reason);
+              }, { once: true });
+            },
+          });
+
+          return new Response(stream, {
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        }
+
         if (window.legacy) {
           const content = body.get('question');
           const answer = 'Answered ' + content;
@@ -132,6 +225,10 @@ try {
   await expect(page.getByText('HI', {exact:true})).toHaveCount(2);
   await expect(page.getByText('Answered HI', {exact:true})).toHaveCount(2);
   await page.getByLabel('Switch to Room AI').click();
+  await page.evaluate(() => {
+    window.delayAttachment = true;
+  });
+
   await page.locator('input[type=file]').setInputFiles({
     name: 'frame.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
@@ -140,13 +237,153 @@ try {
   await send.click();
   await expect(page.getByText('Answered Who is this character?')).toBeVisible();
   await expect(page.getByText('Who is this character?', {exact:true})).toHaveCount(1);
-  await expect(page.getByAltText('Image you sent')).toHaveCount(1);
+  const sentImage = page.getByAltText('Image you sent');
+
+  await expect(sentImage).toHaveCount(1);
+  await expect(sentImage).toBeVisible();
+
+  await expect.poll(() => page.evaluate(
+    () => typeof window.releaseAttachment
+  )).toBe('function');
+
+  await expect.poll(() => sentImage.evaluate(
+    img => img.complete && img.naturalWidth > 0
+  )).toBe(true);
+
+  const previewUrl = await sentImage.getAttribute('src');
+
+  expect(previewUrl).toMatch(/^blob:/);
+
+  await page.clock.runFor(1000);
+
+  await expect(sentImage).toHaveAttribute('src', previewUrl);
+
+  await page.evaluate(() => {
+    window.delayAttachment = false;
+    window.releaseAttachment();
+  });
+
+  await expect.poll(() => sentImage.getAttribute('src'))
+    .not.toBe(previewUrl);
+
+  await expect.poll(() => sentImage.evaluate(
+    img => img.complete && img.naturalWidth > 0
+  )).toBe(true);
+
+  await expect(sentImage).toHaveCount(1);
+
+  console.log('PASS: Image preview preserved during attachment hydration');
   await expect(retry).toHaveCount(0);
   await expect(page.getByRole('button', {name:/Look closer/})).toBeVisible();
   await expect(page.getByRole('link', {name:/Search the web/})).toHaveAttribute('href', /suit%20tie/);
   await expect(page.locator('.inflix-ai-user-message.is-single-line').last()).toHaveCSS('border-radius', '999px');
   await page.getByRole('button', {name:/Try a match/}).click();
   await expect(page.getByText(/^Answered Give your best tentative/)).toBeVisible();
+  // Interrupted streaming must remain retryable.
+  await page.evaluate(() => {
+    window.legacy = false;
+    window.streamScenario = 'interrupt';
+  });
+
+  await page.getByLabel('Ask IZO').fill('Streaming recovery test');
+  await send.click();
+
+  await page.clock.runFor(300);
+
+  await expect(
+    page.locator('.inflix-ai-live-message')
+  ).toContainText('Streaming preview.');
+
+  await page.clock.runFor(2200);
+
+  await expect(retry).toBeEnabled();
+  await expect(page.locator('.inflix-ai-live-message')).toHaveCount(0);
+  await expect(page.getByText('Streaming preview.', { exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.streamScenario = 'success';
+  });
+
+  await retry.click();
+  await page.clock.runFor(2500);
+
+  await expect(
+    page.getByText('Streaming preview. Complete answer.', { exact: true })
+  ).toHaveCount(1);
+
+  await expect(
+    page.getByText('Streaming recovery test', { exact: true })
+  ).toHaveCount(1);
+
+  await expect(retry).toHaveCount(0);
+
+  const streamIds = await page.evaluate(() => window.streamAttempts);
+
+  expect(streamIds.length).toBe(2);
+  expect(streamIds[0]).toBe(streamIds[1]);
+
+  // Manual cancellation must remove the preview and restore retry.
+  await page.evaluate(() => {
+    window.streamScenario = 'stop';
+  });
+
+  await page.getByLabel('Ask IZO').fill('Manual cancellation test');
+  await send.click();
+  await page.clock.runFor(300);
+
+  await expect(
+    page.locator('.inflix-ai-live-message')
+  ).toContainText('Streaming preview.');
+
+  await page.getByRole('button', { name: /stop generation/i }).click();
+
+  await expect(
+    page.getByText('Generation stopped. You can retry this message.')
+  ).toBeVisible();
+
+  await expect(page.locator('.inflix-ai-live-message')).toHaveCount(0);
+  await expect(retry).toBeEnabled();
+
+  console.log('PASS: Streaming interruption, retry and cancellation');
+  // An older failed message must not move below a newer saved turn.
+  await page.evaluate(() => {
+    window.streamScenario = 'success';
+  });
+
+  await page.getByLabel('Ask IZO').fill('Newer completed question');
+  await send.click();
+  await page.clock.runFor(2500);
+
+  await expect(
+    page.getByText('Newer completed question', { exact: true })
+  ).toHaveCount(1);
+
+  await expect(
+    page.getByText('Manual cancellation test', { exact: true })
+  ).toHaveCount(1);
+
+  await expect(retry).toHaveCount(1);
+  await expect(retry).toBeEnabled();
+
+  const correctOrder = await page.evaluate(() => {
+    const paragraphs = [...document.querySelectorAll('main p')];
+    const older = paragraphs.find(
+      p => p.textContent === 'Manual cancellation test'
+    );
+    const newer = paragraphs.find(
+      p => p.textContent === 'Newer completed question'
+    );
+
+    return Boolean(
+      older && newer &&
+      (older.compareDocumentPosition(newer) &
+        Node.DOCUMENT_POSITION_FOLLOWING)
+    );
+  });
+
+  expect(correctOrder).toBe(true);
+
+  console.log('PASS: Pending message remains above newer saved turn');
   console.log('IZO browser recovery passed');
 } finally {
   await browser.close();

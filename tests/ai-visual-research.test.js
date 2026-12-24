@@ -56,3 +56,39 @@ test('research query safely handles missing optional fields', () => {
   assert.match(query, /Example/);
   assert.match(query, /studio/);
 });
+
+test('movie research requests meaningful production metadata', () => {
+  const query = buildVisualSearchQuery({
+    title: 'Inception',
+    category: 'film',
+  });
+
+  for (const field of [
+    'director', 'cast', 'release year',
+    'genre', 'runtime', 'budget',
+  ]) {
+    assert.ok(query.includes(field));
+  }
+});
+
+test('product research includes features and reviews', () => {
+  const query = buildVisualSearchQuery({
+    title: 'Sony WH-1000XM5',
+    category: 'product',
+  });
+
+  assert.match(query, /specifications/);
+  assert.match(query, /features/);
+  assert.match(query, /reviews/);
+});
+
+test('game research includes release and platform information', () => {
+  const query = buildVisualSearchQuery({
+    title: 'Red Dead Redemption 2',
+    category: 'game',
+  });
+
+  assert.match(query, /developer/);
+  assert.match(query, /release date/);
+  assert.match(query, /platforms/);
+});

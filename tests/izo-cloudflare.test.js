@@ -206,3 +206,758 @@ test('image fallback retains a confirmed quota hit without mislabeling a plain t
   await assert.rejects(simulate(() => { throw failure(408); }, { task: 'vision' }),
     error => error.status === 408 && !error.hitQuota);
 });
+
+test('capacity estimates include the requested completion budget', async () => {
+  const { estimateRequestTokens } = await import('../backend/src/ai/providers.js');
+
+  const small = estimateRequestTokens({
+    messages,
+    max_completion_tokens: 512,
+  });
+
+  const large = estimateRequestTokens({
+    messages,
+    max_completion_tokens: 4096,
+  });
+
+  assert.equal(small.output, 512);
+  assert.equal(large.output, 4096);
+  assert.ok(large.total > small.total);
+});
+
+test('oversized capacity estimates are not silently capped', async () => {
+  const { estimateRequestTokens } = await import('../backend/src/ai/providers.js');
+
+  const estimate = estimateRequestTokens({
+    messages: [{ role: 'user', content: 'a'.repeat(40000) }],
+    max_completion_tokens: 4096,
+  });
+
+  assert.ok(estimate.total > 8000);
+});
+
+test('oversized Groq requests proceed to a compatible fallback', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis({ port: 6393 });
+  const attempted = [];
+
+  await traceTurn({ aiProviderRedis: redis }, { setHeader() {} }, () =>
+    simulate(provider => {
+      attempted.push(provider);
+      return answer;
+    }, {
+      messages: [{ role: 'user', content: 'a'.repeat(40000) }],
+      max_completion_tokens: 4096,
+    }));
+
+  assert.deepEqual(attempted, ['cloudflare']);
+});
+
+test('atomic capacity admission tracks request counts with expiration', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis({ port: 6394 });
+
+  const run = () => traceTurn(
+    { aiProviderRedis: redis },
+    { setHeader() {} },
+    () => simulate(() => answer),
+  );
+
+  await Promise.all(Array.from({ length: 5 }, run));
+
+  const keys = await redis.keys('inflix:ai:v1:requests:groq:*');
+
+  assert.equal(keys.length, 1);
+  assert.equal(Number(await redis.get(keys[0])), 5);
+  assert.ok(await redis.pttl(keys[0]) > 0);
+});
+
+test('provider timeouts adapt to inference complexity', async () => {
+  const { selectProviderTimeouts } = await import('../backend/src/ai/providers.js');
+
+  const casual = selectProviderTimeouts({
+    max_completion_tokens: 512,
+  }, true);
+
+  const complex = selectProviderTimeouts({
+    max_completion_tokens: 4096,
+  }, true);
+
+  assert.equal(casual.groq, 5000);
+  assert.equal(casual.total, 24000);
+  assert.equal(complex.groq, 18000);
+  assert.equal(complex.total, 53000);
+  assert.ok(complex.cloudflare > casual.cloudflare);
+});
+
+test('multimodal requests preserve existing timeout behavior', async () => {
+  const { selectProviderTimeouts } = await import('../backend/src/ai/providers.js');
+
+  assert.equal(selectProviderTimeouts({
+    max_completion_tokens: 2500,
+  }, false), null);
+});
+
+test('casual requests use bounded provider fallback timeouts', async () => {
+  const attempted = [];
+
+  await simulate((provider, body, options) => {
+    attempted.push(provider);
+
+    const limits = {
+      groq: 5000,
+      cloudflare: 8000,
+      openrouter: 10000,
+    };
+
+    assert.ok(options.timeout > 0);
+    assert.ok(options.timeout <= limits[provider]);
+
+    if (provider !== 'openrouter') throw failure(408);
+
+    return answer;
+  }, {
+    max_completion_tokens: 512,
+  });
+
+  assert.deepEqual(attempted, [
+    'groq', 'cloudflare', 'openrouter',
+  ]);
+});
+
+test('provider HTTP timeout statuses are classified correctly', async () => {
+  const { failureKind } = await import('../backend/src/ai/telemetry.js');
+
+  assert.equal(failureKind({ status: 408 }), 'timeout');
+  assert.equal(failureKind({ status: 504 }), 'timeout');
+});
+
+test('client cancellation aborts inference without provider fallback', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const { EventEmitter } = await import('node:events');
+
+  const req = new EventEmitter();
+  const res = new EventEmitter();
+  res.setHeader = () => {};
+
+  const attempted = [];
+
+  await assert.rejects(
+    traceTurn(req, res, () =>
+      simulate(async (provider, body, options) => {
+        attempted.push(provider);
+
+        const pending = new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => {
+            reject(new Error('Aborted'));
+          }, { once: true });
+        });
+
+        res.emit('close');
+
+        assert.equal(options.signal.aborted, true);
+        return pending;
+      })
+    ),
+    { status: 499, code: 'request_cancelled' },
+  );
+
+  assert.deepEqual(attempted, ['groq']);
+  assert.equal(res.listenerCount('close'), 0);
+  assert.equal(req.listenerCount('aborted'), 0);
+});
+
+test('already disconnected clients never start provider inference', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  let calls = 0;
+
+  await assert.rejects(
+    traceTurn(
+      { aborted: true },
+      { setHeader() {} },
+      () => simulate(() => {
+        calls++;
+        return answer;
+      }),
+    ),
+    { status: 499 },
+  );
+
+  assert.equal(calls, 0);
+});
+
+async function* mockCompletionStream(parts) {
+  for (const content of parts) {
+    yield {
+      choices: [{ delta: { content } }],
+    };
+  }
+
+  yield {
+    choices: [{ delta: {}, finish_reason: 'stop' }],
+    usage: {
+      prompt_tokens: 100,
+      completion_tokens: 20,
+    },
+  };
+}
+
+test('provider streams deliver real incremental content', async () => {
+  const received = [];
+
+  const result = await simulate((provider, body) => {
+    assert.equal(provider, 'groq');
+    assert.equal(body.stream, true);
+
+    return mockCompletionStream(['Hey', ', ', 'what’s up?']);
+  }, {
+    onDelta: delta => received.push(delta),
+  });
+
+  assert.deepEqual(received, ['Hey', ', ', 'what’s up?']);
+  assert.equal(
+    result.choices[0].message.content,
+    'Hey, what’s up?',
+  );
+  assert.equal(result.usage.completion_tokens, 20);
+});
+
+test('streaming fallback retains Cloudflare and OpenRouter', async () => {
+  const attempted = [];
+  const received = [];
+
+  await simulate((provider, body) => {
+    attempted.push(provider);
+    assert.equal(body.stream, true);
+
+    if (provider !== 'openrouter') throw failure(503);
+
+    return mockCompletionStream(['Backup', ' ready.']);
+  }, {
+    onDelta: delta => received.push(delta),
+  });
+
+  assert.deepEqual(attempted, [
+    'groq', 'cloudflare', 'openrouter',
+  ]);
+
+  assert.equal(received.join(''), 'Backup ready.');
+});
+
+test('interrupted visible streams never mix provider answers', async () => {
+  const attempted = [];
+  const received = [];
+
+  await assert.rejects(
+    simulate(provider => {
+      attempted.push(provider);
+
+      return (async function* () {
+        yield {
+          choices: [{ delta: { content: 'Partial answer' } }],
+        };
+
+        throw failure(503);
+      })();
+    }, {
+      onDelta: delta => received.push(delta),
+    }),
+    { partialStream: true },
+  );
+
+  assert.deepEqual(attempted, ['groq']);
+  assert.deepEqual(received, ['Partial answer']);
+});
+
+test('streaming never emits hidden reasoning fields', async () => {
+  const received = [];
+
+  await simulate(() => (async function* () {
+    yield {
+      choices: [{
+        delta: {
+          reasoning: 'private reasoning',
+          reasoning_content: 'private reasoning',
+        },
+      }],
+    };
+
+    yield* mockCompletionStream(['Visible answer']);
+  })(), {
+    onDelta: delta => received.push(delta),
+  });
+
+  assert.deepEqual(received, ['Visible answer']);
+});
+
+test('incomplete streams are rejected', async () => {
+  await assert.rejects(
+    simulate(() => (async function* () {
+      yield {
+        choices: [{ delta: { content: 'Incomplete' } }],
+      };
+    })(), {
+      onDelta() {},
+    }),
+    { code: 'incomplete_stream', partialStream: true },
+  );
+});
+
+test('first-token callback fires once and ignores hidden reasoning', async () => {
+  const { collectCompletionStream } =
+    await import('../backend/src/ai/streaming.js');
+
+  let firstTokens = 0;
+  const received = [];
+
+  await collectCompletionStream((async function* () {
+    yield {
+      choices: [{
+        delta: { reasoning_content: 'hidden' },
+      }],
+    };
+
+    assert.equal(firstTokens, 0);
+
+    yield { choices: [{ delta: { content: 'Hello' } }] };
+
+    assert.equal(firstTokens, 1);
+
+    yield { choices: [{ delta: { content: ' there.' } }] };
+    yield { choices: [{ delta: {}, finish_reason: 'stop' }] };
+  })(), {
+    onFirstToken: () => firstTokens++,
+    onDelta: delta => received.push(delta),
+  });
+
+  assert.equal(firstTokens, 1);
+  assert.equal(received.join(''), 'Hello there.');
+});
+
+
+test('token-truncated visible streams are rejected without provider mixing', async () => {
+  const attempted = [];
+  const received = [];
+
+  await assert.rejects(
+    simulate(provider => {
+      attempted.push(provider);
+
+      return (async function* () {
+        yield {
+          choices: [{ delta: { content: 'Unfinished recommendation' } }],
+        };
+        yield {
+          choices: [{ delta: {}, finish_reason: 'length' }],
+        };
+      })();
+    }, {
+      onDelta: delta => received.push(delta),
+    }),
+    { code: 'completion_truncated', partialStream: true },
+  );
+
+  assert.deepEqual(attempted, ['groq']);
+  assert.deepEqual(received, ['Unfinished recommendation']);
+});
+
+test('token exhaustion before visible content allows streaming fallback', async () => {
+  const attempted = [];
+  const received = [];
+
+  await simulate(provider => {
+    attempted.push(provider);
+
+    if (provider === 'groq') {
+      return (async function* () {
+        yield {
+          choices: [{ delta: { reasoning_content: 'hidden' } }],
+        };
+        yield {
+          choices: [{ delta: {}, finish_reason: 'length' }],
+        };
+      })();
+    }
+
+    return mockCompletionStream(['Complete fallback answer.']);
+  }, {
+    onDelta: delta => received.push(delta),
+  });
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare']);
+  assert.equal(received.join(''), 'Complete fallback answer.');
+});
+
+test('non-streaming truncated answers trigger provider fallback', async () => {
+  const attempted = [];
+
+  const result = await simulate(provider => {
+    attempted.push(provider);
+
+    if (provider === 'groq') {
+      return {
+        choices: [{
+          finish_reason: 'length',
+          message: { content: 'Incomplete answer' },
+        }],
+      };
+    }
+
+    return {
+      choices: [{
+        finish_reason: 'stop',
+        message: { content: 'Complete answer.' },
+      }],
+    };
+  });
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare']);
+  assert.equal(result.choices[0].message.content, 'Complete answer.');
+});
+
+test('all truncated providers fail instead of returning partial answers', async () => {
+  const attempted = [];
+
+  await assert.rejects(
+    simulate(provider => {
+      attempted.push(provider);
+
+      return {
+        choices: [{
+          finish_reason: 'length',
+          message: { content: 'Unfinished answer' },
+        }],
+      };
+    }),
+    { code: 'completion_truncated' },
+  );
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare', 'openrouter']);
+});
+
+test('truncated structured vision responses cannot pass validation', async () => {
+  const attempted = [];
+
+  const result = await simulate(provider => {
+    attempted.push(provider);
+
+    return {
+      choices: [{
+        finish_reason: provider === 'groq' ? 'length' : 'stop',
+        message: { content: '{"valid":true}' },
+      }],
+    };
+  }, {
+    task: 'vision',
+    response_format: { type: 'json_object' },
+    validateChoice: choice =>
+      JSON.parse(choice.message.content).valid === true,
+  });
+
+  assert.deepEqual(attempted, ['groq', 'openrouter']);
+  assert.equal(result.choices[0].finish_reason, 'stop');
+});
+
+test('buffered identity text permits fallback before frontend delivery', async () => {
+  const { createIdentityStreamGuard } =
+    await import('../backend/src/ai/chat.js');
+
+  const attempted = [];
+  const received = [];
+
+  const guard = createIdentityStreamGuard(
+    delta => received.push(delta),
+  );
+
+  const result = await simulate(provider => {
+    attempted.push(provider);
+
+    if (provider === 'groq') {
+      return (async function* () {
+        yield {
+          choices: [{
+            delta: { content: 'Abandoned unfinished answer' },
+          }],
+        };
+
+        throw failure(503);
+      })();
+    }
+
+    return mockCompletionStream(['Complete fallback answer.']);
+  }, {
+    onDelta: delta => guard.push(delta),
+    onStreamAttempt: () => guard.reset(),
+  });
+
+  await guard.finish();
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare']);
+  assert.equal(received.join(''), 'Complete fallback answer.');
+  assert.equal(
+    result.choices[0].message.content,
+    'Complete fallback answer.',
+  );
+});
+
+test('identity-validated visible content prevents provider mixing', async () => {
+  const { createIdentityStreamGuard } =
+    await import('../backend/src/ai/chat.js');
+
+  const attempted = [];
+  const received = [];
+
+  const guard = createIdentityStreamGuard(
+    delta => received.push(delta),
+  );
+
+  await assert.rejects(
+    simulate(provider => {
+      attempted.push(provider);
+
+      return (async function* () {
+        yield {
+          choices: [{
+            delta: { content: 'A visible sentence. ' },
+          }],
+        };
+
+        throw failure(503);
+      })();
+    }, {
+      onDelta: delta => guard.push(delta),
+      onStreamAttempt: () => guard.reset(),
+    }),
+    { partialStream: true },
+  );
+
+  assert.deepEqual(attempted, ['groq']);
+  assert.equal(received.join(''), 'A visible sentence. ');
+});
+
+test('buffered truncated responses permit clean provider fallback', async () => {
+  const { createIdentityStreamGuard } =
+    await import('../backend/src/ai/chat.js');
+
+  const attempted = [];
+  const received = [];
+
+  const guard = createIdentityStreamGuard(
+    delta => received.push(delta),
+  );
+
+  await simulate(provider => {
+    attempted.push(provider);
+
+    if (provider === 'groq') {
+      return (async function* () {
+        yield {
+          choices: [{
+            delta: { content: 'An unfinished recommendation' },
+          }],
+        };
+
+        yield {
+          choices: [{
+            delta: {},
+            finish_reason: 'length',
+          }],
+        };
+      })();
+    }
+
+    return mockCompletionStream(['A complete recommendation.']);
+  }, {
+    onDelta: delta => guard.push(delta),
+    onStreamAttempt: () => guard.reset(),
+  });
+
+  await guard.finish();
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare']);
+  assert.equal(received.join(''), 'A complete recommendation.');
+});
+
+test('failed provider identity contamination is cleared before fallback', async () => {
+  const { createIdentityStreamGuard } =
+    await import('../backend/src/ai/chat.js');
+
+  const attempted = [];
+  const received = [];
+
+  const guard = createIdentityStreamGuard(
+    delta => received.push(delta),
+  );
+
+  await simulate(provider => {
+    attempted.push(provider);
+
+    if (provider === 'groq') {
+      return (async function* () {
+        yield {
+          choices: [{
+            delta: { content: 'I am ChatGPT.' },
+          }],
+        };
+
+        throw failure(503);
+      })();
+    }
+
+    return mockCompletionStream(['IZO is here.']);
+  }, {
+    onDelta: delta => guard.push(delta),
+    onStreamAttempt: () => guard.reset(),
+  });
+
+  await guard.finish();
+
+  assert.deepEqual(attempted, ['groq', 'cloudflare']);
+  assert.equal(received.join(''), 'IZO is here.');
+  assert.doesNotMatch(received.join(''), /ChatGPT/);
+});
+
+test('timed-out Cloudflare is temporarily skipped across requests', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis();
+  await redis.flushall();
+  const seen = [];
+
+  const run = () => traceTurn(
+    { aiProviderRedis: redis },
+    { setHeader() {} },
+    () => simulate(provider => {
+      seen.push(provider);
+
+      if (provider === 'groq') {
+        throw Object.assign(failure(429), {
+          headers: { 'retry-after': '60' },
+        });
+      }
+
+      if (provider === 'cloudflare') {
+        throw failure(408);
+      }
+
+      return answer;
+    }),
+  );
+
+  await run();
+  await run();
+
+  assert.deepEqual(seen, [
+    'groq', 'cloudflare', 'openrouter',
+    'openrouter',
+  ]);
+
+  const keys = await redis.keys(
+    'inflix:ai:v1:cooldown:cloudflare:*',
+  );
+
+  assert.equal(keys.length, 1);
+
+  const ttl = await redis.pttl(keys[0]);
+  assert.ok(ttl > 0 && ttl <= 30000);
+
+  await redis.del(keys[0]);
+
+  await run();
+
+  assert.deepEqual(seen.slice(-2), [
+    'cloudflare', 'openrouter',
+  ]);
+});
+
+test('Cloudflare gateway timeouts activate a temporary cooldown', async t => {
+  t.mock.method(console, 'info', () => {});
+
+  const redis = new Redis();
+  await redis.flushall();
+
+  await traceTurn(
+    { aiProviderRedis: redis },
+    { setHeader() {} },
+    () => simulate(provider => {
+      if (provider === 'groq') throw failure(429);
+      if (provider === 'cloudflare') throw failure(504);
+      return answer;
+    }),
+  );
+
+  const keys = await redis.keys(
+    'inflix:ai:v1:cooldown:cloudflare:*',
+  );
+
+  assert.equal(keys.length, 1);
+
+  const ttl = await redis.pttl(keys[0]);
+  assert.ok(ttl > 0 && ttl <= 30000);
+});
+
+test('stream collector preserves usage-only terminal chunks', async () => {
+  const { collectCompletionStream } = await import(
+    '../backend/src/ai/streaming.js'
+  );
+
+  async function* stream() {
+    yield {
+      choices: [{ delta: { content: 'Hello.' } }],
+    };
+
+    yield {
+      choices: [{ delta: {}, finish_reason: 'stop' }],
+    };
+
+    yield {
+      choices: [],
+      usage: {
+        prompt_tokens: 400,
+        completion_tokens: 30,
+        total_tokens: 430,
+      },
+    };
+  }
+
+  const result = await collectCompletionStream(stream());
+
+  assert.equal(result.choices[0].message.content, 'Hello.');
+  assert.equal(result.usage.prompt_tokens, 400);
+  assert.equal(result.usage.completion_tokens, 30);
+  assert.equal(result.usage.total_tokens, 430);
+});
+
+test('stream collector supports Groq x_groq usage metadata', async () => {
+  const { collectCompletionStream } = await import(
+    '../backend/src/ai/streaming.js'
+  );
+
+  async function* stream() {
+    yield {
+      choices: [{ delta: { content: 'Hello.' } }],
+    };
+
+    yield {
+      choices: [{ delta: {}, finish_reason: 'stop' }],
+      x_groq: {
+        usage: {
+          prompt_tokens: 400,
+          completion_tokens: 30,
+          total_tokens: 430,
+        },
+      },
+    };
+  }
+
+  const result = await collectCompletionStream(stream());
+
+  assert.equal(result.choices[0].message.content, 'Hello.');
+  assert.equal(result.usage?.prompt_tokens, 400);
+  assert.equal(result.usage?.completion_tokens, 30);
+  assert.equal(result.usage?.total_tokens, 430);
+});

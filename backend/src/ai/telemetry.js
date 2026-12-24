@@ -14,7 +14,8 @@ export function failureKind(error) {
     return 'rate_limit';
   }
   if (error?.name === 'APIUserAbortError' || error?.name === 'APIConnectionTimeoutError' || error?.code === 'ETIMEDOUT') return 'timeout';
-  return ({ 401: 'unauthorized', 402: 'credits', 403: 'forbidden', 409: 'conflict',
+  return ({ 401: 'unauthorized', 402: 'credits', 403: 'forbidden',
+    408: 'timeout', 504: 'timeout', 409: 'conflict',
     413: 'size', 400: 'invalid', 422: 'parameters' })[error?.status] || 'other';
 }
 
@@ -26,7 +27,22 @@ export function metric(event, fields) {
 
 export function providerContext() {
   const turn = turns.getStore();
-  return { redis: turn?.redis, deadline: turn?.deadline };
+  return {
+    redis: turn?.redis,
+    deadline: turn?.deadline,
+    signal: turn?.signal,
+  };
+}
+
+export function throwIfCancelled() {
+  const signal = turns.getStore()?.signal;
+
+  if (signal?.aborted) {
+    throw Object.assign(new Error('IZO request cancelled'), {
+      status: 499,
+      code: 'request_cancelled',
+    });
+  }
 }
 
 export function traceTurn(req, res, handler) {
@@ -35,12 +51,41 @@ export function traceTurn(req, res, handler) {
   res.setHeader('X-IZO-Request-Id', id);
   // Leave time for persistence and the HTTP response before the UI deadline.
   const deadline = Date.now() + (req.file ? 110_000 : 53_000);
-  return turns.run({ id, mode, attempts: 0, deadline, redis: req.aiProviderRedis }, async () => {
+  const controller = new AbortController();
+
+  const cancel = () => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  };
+
+  const onClose = () => {
+    if (!res.writableFinished) cancel();
+  };
+
+  req.once?.('aborted', cancel);
+  res.once?.('close', onClose);
+
+  if (req.aborted || res.destroyed) cancel();
+
+  return turns.run({
+    id, mode, attempts: 0, deadline,
+    redis: req.aiProviderRedis,
+    signal: controller.signal,
+  }, async () => {
     const start = Date.now();
     try {
       return await handler(req, res);
     } finally {
-      metric('turn', { durationMs: Date.now() - start, status: res.statusCode, attempts: turns.getStore().attempts });
+      req.removeListener?.('aborted', cancel);
+      res.removeListener?.('close', onClose);
+
+      metric('turn', {
+        durationMs: Date.now() - start,
+        status: res.statusCode,
+        attempts: turns.getStore().attempts,
+        cancelled: controller.signal.aborted,
+      });
     }
   });
 }
@@ -69,7 +114,10 @@ export async function measureProvider(provider, request, task, fallback, operati
   }
   const start = Date.now();
   const fields = { provider, model: request.model, task, attempt, fallback, images, textChars,
-    estimatedTextTokens: Math.ceil(textChars / 4) };
+    estimatedTextTokens: Math.ceil(textChars / 4),
+    completionBudget: count(request.max_completion_tokens ?? request.max_tokens),
+    reasoningEffort: ['none', 'low', 'medium', 'high'].includes(request.reasoning_effort)
+      ? request.reasoning_effort : null };
   metric('attempt', fields);
   try {
     const call = operation();

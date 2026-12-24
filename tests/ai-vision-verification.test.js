@@ -89,3 +89,184 @@ test('a scene lead without printed credits remains tentative and links supportin
     {sequence:1,role:'user',attachmentIds:['a'],content:'Who is this character?'},
     {sequence:2,role:'assistant',content:'Uncertain'}]),[1]);
 });
+
+test('confirmed film evidence preserves supported production metadata', async () => {
+  const { filmEvidence } = await import('../backend/src/ai/vision.js');
+
+  const draft = {
+    title: 'Example Film',
+    source: 'Example Film',
+    visibleText: ['Example Film'],
+    confidence: 'high',
+    limitations: [],
+    metadata: [],
+  };
+
+  const reference = {
+    title: 'Example Film',
+    url: 'https://www.tcm.com/film/example',
+    domain: 'tcm.com',
+    score: 0.95,
+    snippet: 'Example Film was released in 1998. Director: Jane Example. Runtime: 120 minutes. Genre: Drama.',
+  };
+
+  const verified = {
+    ...draft,
+    sources: [reference],
+    metadata: [
+      { label: 'Release year', value: '1998' },
+      { label: 'Director', value: 'Jane Example' },
+      { label: 'Runtime', value: '120 minutes' },
+      { label: 'Genre', value: 'Drama' },
+    ],
+  };
+
+  const result = filmEvidence(
+    draft, verified, [reference], 'What movie is this?'
+  );
+
+  assert.equal(result.title, 'Example Film');
+
+  for (const item of verified.metadata) {
+    assert.ok(result.metadata.some(entry =>
+      entry.label === item.label &&
+      entry.value === item.value
+    ), `Missing metadata: ${item.label}`);
+  }
+});
+
+test('film metadata excludes unsupported facts and identity claims', async () => {
+  const { filmEvidence } = await import('../backend/src/ai/vision.js');
+
+  const draft = {
+    title: 'Example Film',
+    source: 'Example Film',
+    visibleText: ['Example Film'],
+    confidence: 'high',
+    limitations: [],
+    metadata: [],
+  };
+
+  const reference = {
+    title: 'Example Film',
+    url: 'https://www.tcm.com/film/example',
+    domain: 'tcm.com',
+    score: 0.95,
+    snippet: 'Example Film was released in 1998. Director: Jane Example.',
+  };
+
+  const verified = {
+    ...draft,
+    sources: [reference],
+    metadata: [
+      { label: 'Release year', value: '1998' },
+      { label: 'Director', value: 'Jane Example' },
+      { label: 'Budget', value: '$200 million' },
+      { label: 'Cast', value: 'Unsupported Actor' },
+      { label: 'Person in image', value: 'Jane Example' },
+    ],
+  };
+
+  const result = filmEvidence(
+    draft, verified, [reference], 'What movie is this?'
+  );
+
+  assert.equal(result.metadata.length, 2);
+
+  assert.ok(result.metadata.some(
+    item => item.label === 'Director'
+  ));
+
+  assert.ok(result.metadata.some(
+    item => item.label === 'Release year'
+  ));
+
+  assert.doesNotMatch(
+    JSON.stringify(result.metadata),
+    /200 million|Unsupported Actor|Person in image/
+  );
+});
+
+test('tentative film matches retain supported metadata and distinct links', async () => {
+  const { sceneLead } = await import('../backend/src/ai/vision.js');
+
+  const analysis = {
+    source: 'Example Film',
+    objects: ['piano', 'beach'],
+    metadata: [
+      { label: 'Scene clue', value: 'piano on the beach' },
+      { label: 'Release year', value: '1998' },
+      { label: 'Director', value: 'Jane Example' },
+      { label: 'Budget', value: '$500 million' },
+    ],
+  };
+
+  const references = [
+    {
+      title: 'Example Film',
+      url: 'https://www.tcm.com/film/example',
+      snippet: 'Piano on the beach. Released in 1998. Director: Jane Example.',
+      score: 0.9,
+    },
+    {
+      title: 'Example Film',
+      url: 'https://www.imdb.com/title/example',
+      snippet: 'Example Film released in 1998.',
+      score: 0.8,
+    },
+  ];
+
+  const result = sceneLead(analysis, [
+    ...references,
+    references[0],
+  ]);
+
+  assert.equal(result.confidence, 'low');
+  assert.equal(result.source, 'Example Film');
+  assert.match(result.answer, /best guess/);
+
+  assert.ok(result.metadata.some(
+    item => item.label === 'Director' &&
+      item.value === 'Jane Example'
+  ));
+
+  assert.ok(result.metadata.some(
+    item => item.label === 'Release year'
+  ));
+
+  assert.ok(!result.metadata.some(
+    item => item.label === 'Budget'
+  ));
+
+  assert.equal(result.sources.length, 2);
+});
+
+test('ordinary objects receive relevant descriptions instead of film uncertainty', async () => {
+  const { sceneLead } = await import('../backend/src/ai/vision.js');
+
+  const result = sceneLead({
+    category: 'object',
+    source: '',
+    objects: ['red square'],
+    metadata: [],
+  }, []);
+
+  assert.match(result.answer, /red square/);
+  assert.doesNotMatch(result.answer, /specific film/);
+  assert.equal(result.sources.length, 0);
+});
+
+test('unrecognized film scenes receive appropriate uncertainty', async () => {
+  const { sceneLead } = await import('../backend/src/ai/vision.js');
+
+  const result = sceneLead({
+    category: 'film',
+    source: '',
+    objects: ['jacket'],
+    metadata: [],
+  }, []);
+
+  assert.match(result.answer, /specific film/);
+  assert.equal(result.confidence, 'uncertain');
+  assert.equal(result.sources.length, 0);
+});

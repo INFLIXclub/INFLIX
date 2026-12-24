@@ -1,4 +1,9 @@
-import { traceTurn, metric, failureKind } from './telemetry.js';
+import {
+  normalizeSuggestedQuestions,
+} from './suggestions.js';
+
+import { createStreamTransport } from './streamTransport.js';
+import { throwIfCancelled, traceTurn, metric, failureKind } from './telemetry.js';
 import multer from 'multer';
 import { Readable } from 'node:stream';
 import { readSessionCookie } from '../auth/cookies.js';
@@ -8,8 +13,10 @@ import { analyzeImage, referencesEarlierUpload } from './vision.js';
 import { normalizeHistory, isRelevantImageContext, selectRelevantImageSequences } from './memory.js';
 import { chatWithInflix } from './chat.js';
 import {
+  resolveEntertainmentResearchQuestion,
   shouldResearchEntertainment,
-  searchEntertainmentResearch,
+  classifyEntertainmentResearch,
+  researchEntertainmentOutcome,
 } from './research.js';
 import { blobResultToBuffer, privateAttachments } from './privateAttachments.js';
 import { normalizeAiSources } from './sources.js';
@@ -146,6 +153,13 @@ function publicSession(session, visibleAfterSequence = -1) {
         attachmentIds: message.attachmentIds || [],
         ...(message.analysis ? { analysis: message.analysis } : {}),
         ...(message.role === 'assistant' && normalizeAiSources(message.sources).length ? { sources: normalizeAiSources(message.sources) } : {}),
+        ...(message.role === 'assistant' &&
+            normalizeSuggestedQuestions(message.suggestedQuestions).length
+          ? {
+              suggestedQuestions:
+                normalizeSuggestedQuestions(message.suggestedQuestions),
+            }
+          : {}),
         createdAt: message.createdAt,
       })),
   };
@@ -191,6 +205,34 @@ export async function aiSessionHandler(req, res) {
     console.error('INFLIX AI session error:', error);
     return res.status(error.status || 500).json({ error: 'The conversation could not be loaded.' });
   }
+}
+
+export function researchHistoryFromSession(session, participantId) {
+  if (!participantId || !Array.isArray(session?.messages)) {
+    return [];
+  }
+
+  const history = [];
+
+  for (const message of session.messages.slice(-8).reverse()) {
+    if (message?.role !== 'user') continue;
+
+    // Never inherit another participant's research context.
+    if (message.authorParticipantId !== participantId) break;
+
+    // Do not derive external search context from image turns.
+    if (message.analysis || message.attachmentIds?.length) break;
+
+    if (typeof message.content !== 'string' ||
+        !message.content.trim()) break;
+
+    history.unshift({
+      role: 'user',
+      content: message.content,
+    });
+  }
+
+  return history;
 }
 
 function historyFromSession(session, question = '') {
@@ -308,13 +350,27 @@ async function handleTurn(req, res) {
   const roomCode = req.aiRoomCode;
   let cursor = -1;
   try {
+    throwIfCancelled();
     // Establish a participant's shared-history boundary before taking the room
     // turn lock; registerParticipant itself takes that same lock.
     if (mode === 'shared') cursor = await ensureParticipantCursor(aiSessions, roomCode, participantId);
   } catch (error) {
+    if (res.destroyed || error.code === 'request_cancelled') return;
     metric('session_failure', { reason: failureKind(error) });
     return res.status(error.status || 503).json({ error: 'The AI conversation could not be prepared.' });
   }
+  const wantsStream =
+    !req.file &&
+    String(req.headers?.accept || '')
+      .split(',')
+      .some(value =>
+        value.trim().split(';')[0] === 'text/event-stream'
+      );
+
+  const transport = wantsStream
+    ? createStreamTransport(res)
+    : null;
+
   const waitingSince = Date.now();
   let acquired = false;
   let stage = 'session';
@@ -324,7 +380,10 @@ async function handleTurn(req, res) {
     let uploadedAttachment = null;
     let userMessageSaved = false;
     try {
+      throwIfCancelled();
+
       const session = await readConversation(aiSessions, roomCode, mode, participantId);
+      throwIfCancelled();
       const visibleMessages = mode === 'shared'
         ? { ...session, messages: session.messages.filter((message) => (message.sequence ?? 0) > cursor) }
         : session;
@@ -346,6 +405,7 @@ async function handleTurn(req, res) {
       let analysis = null;
       let answer;
       let sources = [];
+      let suggestedQuestions = [];
 
       if (req.file) {
         const relevantImageSequences = referencesEarlierUpload(cleanQuestion) ? selectRelevantImageSequences(
@@ -363,6 +423,7 @@ async function handleTurn(req, res) {
               includeSequences: relevantImageSequences,
             })
           : [];
+        throwIfCancelled();
         stage = 'upload';
         uploadedAttachment = await privateAttachments.upload({
           roomCode,
@@ -371,6 +432,7 @@ async function handleTurn(req, res) {
           buffer: req.file.buffer,
           mimeType: req.file.mimetype,
         });
+        throwIfCancelled();
         stage = 'vision';
         analysis = await analyzeImage({
           imageBuffer: req.file.buffer,
@@ -397,20 +459,100 @@ async function handleTurn(req, res) {
               includeSequences: relevantImageSequences,
             })
           : [];
-        const researchResults = shouldResearchEntertainment(cleanQuestion)
-          ? await searchEntertainmentResearch(cleanQuestion)
-          : [];
-        sources = normalizeAiSources(researchResults);
+        throwIfCancelled();
+
+        const researchQuestion = resolveEntertainmentResearchQuestion(
+          cleanQuestion,
+          researchHistoryFromSession(
+            visibleMessages,
+            participantId,
+          ),
+        );
+
+        let researchOutcome;
+
+        if (!shouldResearchEntertainment(researchQuestion)) {
+          researchOutcome = {
+            intent: 'none',
+            status: 'not_required',
+            results: [],
+          };
+        } else if (req.aiSearchEntertainment) {
+          // Preserve existing test injection compatibility.
+          const injectedResults = await req.aiSearchEntertainment(
+            researchQuestion,
+          );
+
+          const validResults = Array.isArray(injectedResults)
+            ? injectedResults
+            : [];
+
+          researchOutcome = {
+            intent: classifyEntertainmentResearch(researchQuestion),
+            status: normalizeAiSources(validResults).length
+              ? 'success'
+              : 'no_evidence',
+            results: validResults,
+          };
+        } else {
+          researchOutcome = await researchEntertainmentOutcome(
+            researchQuestion,
+          );
+        }
+
+        throwIfCancelled();
+
+        const researchResults = researchOutcome.results;
+
+        const deliverySources =
+          researchOutcome.intent === 'link' &&
+          researchResults.length === 0 &&
+          researchOutcome.fallbackLink
+            ? [researchOutcome.fallbackLink]
+            : researchResults;
+
+        sources = normalizeAiSources(deliverySources);
+
+        if (researchOutcome.intent === 'link') {
+          metric('link_delivery', {
+            status: researchOutcome.status,
+            retrievedCount: researchResults.length,
+            fallbackUsed: Boolean(
+              researchResults.length === 0 &&
+              researchOutcome.fallbackLink
+            ),
+            deliveredCount: sources.length,
+          });
+        }
 
         const respond = req.aiChatWithInflix || chatWithInflix;
         answer = await respond({
           question: cleanQuestion,
+          researchQuestion,
           history,
           images,
           researchResults,
+          researchOutcome,
+          onSuggestedQuestions: questions => {
+            suggestedQuestions =
+              normalizeSuggestedQuestions(questions);
+
+            metric('suggestion_callback', {
+              count: suggestedQuestions.length,
+            });
+          },
+          ...(transport ? {
+            onDelta: delta => transport.send('delta', {
+              content: delta,
+            }),
+          } : {}),
         });
       }
 
+      throwIfCancelled();
+
+      // Once persistence begins, finish the atomic turn even if the
+      // client disconnects. Request-ID recovery can retrieve it later.
       stage = 'save';
       const turn = {
         roomCode,
@@ -432,6 +574,7 @@ async function handleTurn(req, res) {
           content: answer,
           analysis,
           sources,
+          suggestedQuestions,
         },
       };
       let saved;
@@ -449,6 +592,28 @@ async function handleTurn(req, res) {
         ...(mode === 'private' ? { participantId } : {}),
       });
       const responseSession = mode === 'shared' ? publicSession(updated, cursor) : publicSession(updated);
+      const savedAssistant = updated.messages.find(
+        message =>
+          message.role === 'assistant' &&
+          message.requestId === requestId
+      );
+
+      const publicAssistant = responseSession.messages.find(
+        message =>
+          message.role === 'assistant' &&
+          message.requestId === requestId
+      );
+
+      metric('suggestion_delivery', {
+        generatedCount: suggestedQuestions.length,
+        storedCount: normalizeSuggestedQuestions(
+          savedAssistant?.suggestedQuestions
+        ).length,
+        publicCount: normalizeSuggestedQuestions(
+          publicAssistant?.suggestedQuestions
+        ).length,
+      });
+
       return { answer, analysis, sources, session: responseSession, rawSession: updated };
     } catch (error) {
       if (uploadedAttachment && !userMessageSaved) {
@@ -481,10 +646,42 @@ async function handleTurn(req, res) {
     if (mode === 'shared') {
       await broadcastSharedSession(req.aiIo || req.app?.locals?.io, aiSessions, roomCode, result.rawSession);
     }
-    return res.json({ answer: result.answer, analysis: result.analysis, session: result.session });
+    if (res.destroyed) return;
+
+    const response = {
+      answer: result.answer,
+      analysis: result.analysis,
+      session: result.session,
+    };
+
+    if (transport) {
+      await transport.send('done', response);
+      transport.end();
+      return;
+    }
+
+    return res.json(response);
   } catch (error) {
     if (!acquired) metric('lock', { waitMs: Date.now() - waitingSince, acquired });
+    if (error.code === 'request_cancelled' || res.destroyed) {
+      metric('cancelled', { stage, acquired });
+      return;
+    }
+
     metric('failure', { reason: failureKind(error), stage });
+
+    if (transport?.started) {
+      try {
+        await transport.send('error', {
+          error: 'IZO could not finish the response. Please retry.',
+          code: 'AI_STREAM_INTERRUPTED',
+          retryable: true,
+        });
+      } finally {
+        transport.end();
+      }
+      return;
+    }
     if (error.status === 409) {
       return res.status(409).json({ error: 'This conversation is busy. Please retry in a moment.' });
     }
@@ -508,13 +705,13 @@ async function handleTurn(req, res) {
           : error.declined ? 'IZO could not answer that image request. Try asking about visible details.'
           : error.code === 'invalid_structure' ? 'The image analysis was incomplete. Retry this image.'
           : error.invalidImage ? error.message
-          : 'Image analysis is unavailable right now. Retry shortly or send a text question.';
+          : "IZO's daily vision limit is over. Bro's blind for today. Catch him tomorrow! 💀";
         return res.status(timeout ? 504 : error.invalidImage ? error.status : error.declined ? 400 : 502).json({error: message});
       }
     }
     return res.status(error.status || 500).json({
       error: error.status === 503
-        ? error.message
+        ? "Yo! IZO's officially dead. Bro's done for today. Catch him tomorrow! 💀"
         : 'IZO could not process your message. Please try again.',
     });
   }
