@@ -77,10 +77,54 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     const stopped = next(guest, 'room:state');
     assert.equal((await emit(host, 'screen:set', { ...share, active: false })).ok, true);
     assert.ok((await stopped).participants.every(p => !p.screenId));
-    const chat = next(guest, 'room:state');
-    const sent = await emit(host, 'chat:send', { text: 'Hello from the other server' });
-    assert.equal(sent.ok, true, sent.error);
-    assert.equal((await chat).messages.at(-1).text, 'Hello from the other server');
+    const redis = services[0].redis;
+    const originalEval = redis.eval;
+    const originalSmembers = redis.smembers;
+    const originalGet = redis.get;
+
+    const calls = {
+      eval: 0,
+      smembers: 0,
+      get: 0,
+    };
+
+    redis.eval = function (...args) {
+      calls.eval++;
+      return originalEval.apply(this, args);
+    };
+
+    redis.smembers = function (...args) {
+      calls.smembers++;
+      return originalSmembers.apply(this, args);
+    };
+
+    redis.get = function (...args) {
+      calls.get++;
+      return originalGet.apply(this, args);
+    };
+
+    try {
+      const chat = next(guest, 'room:state');
+      const sent = await emit(host, 'chat:send', {
+        text: 'Hello from the other server',
+      });
+
+      assert.equal(sent.ok, true, sent.error);
+      assert.equal(
+        (await chat).messages.at(-1).text,
+        'Hello from the other server',
+      );
+
+      console.log('Chat Redis command audit:', calls);
+
+      assert.equal(calls.eval, 3, 'Expected three Lua executions');
+      assert.equal(calls.smembers, 0, 'Unexpected separate index lookup');
+      assert.equal(calls.get, 0, 'Unexpected separate room read');
+    } finally {
+      redis.eval = originalEval;
+      redis.smembers = originalSmembers;
+      redis.get = originalGet;
+    }
     const add = await emit(host, 'media:add', {
       title: 'Our movie',
       url: 'https://example.com/video.mp4',
@@ -255,7 +299,7 @@ test('Redis rejects a mutation after its room lock ownership is lost', async () 
     service.redis.eval = async (script, ...args) => {
       if (
         !replaced &&
-        args[0] === 2 &&
+        args[0] === 3 &&
         args[1] === lockKey &&
         script.includes("ARGV[2] == '1'")
       ) {

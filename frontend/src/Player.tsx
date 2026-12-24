@@ -364,9 +364,12 @@ export default function Player({
     // A live channel (Twitch) has no length and nothing to seek to: there's no position to match.
     else if (duration === Infinity) targetTime = engine.time();
     let drift = targetTime - engine.time();
+    const nativePlayback = engine.nudges && !streamingRef.current;
+    const alignmentTolerance = nativePlayback ? 0.2 : 1.5;
+    const seekCooldown = nativePlayback ? 800 : 2500;
     if (
       !aligned.current &&
-      Math.abs(drift) < 1.5 &&
+      Math.abs(drift) < alignmentTolerance &&
       !engine.syncing?.() &&
       (!target.playing || !engine.paused())
     )
@@ -390,14 +393,16 @@ export default function Player({
       !streaming ||
       newStreamTarget ||
       (!!video && !video.seeking && video.readyState >= 3 && bufferedTarget);
-    const settled = !engine.syncing?.() && Date.now() - lastSeek.current > 2500 && streamSettled;
+    const settled = !engine.syncing?.() && Date.now() - lastSeek.current > seekCooldown && streamSettled;
     if (
       // An ended clip needs a seek even if it's shorter than the drift tolerance.
       (target.playing && target.position === 0 && targetTime < duration / 2 &&
         (engine.ended() || (streaming && engine.time() >= duration - 0.15))) ||
       ((newStreamTarget || settled) &&
       Math.abs(drift) >
-        (target.playing ? (streaming ? (newStreamTarget ? 1 : 3) : engine.nudges ? 1 : 1.25) : 0.1))
+        (target.playing
+          ? (streaming ? (newStreamTarget ? 1 : 3) : nativePlayback ? 0.35 : 1.25)
+          : 0.1))
     ) {
       lastSeek.current = Date.now();
       engine.seek(targetTime);
@@ -409,7 +414,7 @@ export default function Player({
     // Corrections move in 1% steps, so phones aren't retuning the speed several times a second.
     const correction =
       engine.nudges && target.playing && (!streaming || streamSettled) && Math.abs(drift) > 0.025
-        ? Math.round(Math.max(-0.08, Math.min(0.08, drift / 3)) * 100) / 100
+        ? Math.round(Math.max(-0.08, Math.min(0.08, drift / (nativePlayback ? 1.5 : 3))) * 100) / 100
         : 0;
     const rate = target.rate * (1 + correction);
     if (Math.abs(engine.rate() - rate) > 0.004) engine.setRate(rate);
@@ -630,7 +635,7 @@ export default function Player({
         recoverLoop.current();
       }
       apply();
-    }, 300);
+    }, 150);
     return () => {
       window.clearTimeout(resumeTimer);
       document.removeEventListener('visibilitychange', shown);

@@ -240,7 +240,8 @@ export function createAiSessionStore(redis, {
     if (!Number.isInteger(nextTtlSeconds) || nextTtlSeconds < 1) return;
 
     const index = indexKey(roomCode);
-    const sessions = await redis.smembers(index);
+    const sessions = ownership?.indexedSessions
+      ?? await redis.smembers(index);
 
     const keys = [
       index,
@@ -272,6 +273,10 @@ export function createAiSessionStore(redis, {
         redis.call('expire', KEYS[i], ttl)
       end
 
+      if ARGV[3] == '1' and ARGV[2] ~= '' then
+        redis.call('del', KEYS[1])
+      end
+
       return 1`,
       keys.length + 2,
       lock,
@@ -279,6 +284,7 @@ export function createAiSessionStore(redis, {
       ...keys,
       String(nextTtlSeconds),
       ownership?.token || '',
+      ownership?.release === true ? '1' : '0',
     );
   }
 
@@ -399,5 +405,6 @@ export function createAiSessionStore(redis, {
     deletePrivateSessionWithAttachments, deleteRoomSessionsWithAttachments,
     registerParticipant, verifyParticipantIdentity, getParticipantVisibilityVersion,
     touchRoom, withRoomLock, withSessionLock,
+    roomSessionIndexKey: indexKey,
   };
 }

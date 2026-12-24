@@ -174,7 +174,8 @@ export async function attachRedisRooms(
     if (!acquired) throw new Error('This room is busy. Please try again.');
     let result,
       dropped = [],
-      roomDeleted = false;
+      roomDeleted = false,
+      lockReleased = false;
     try {
       const room = roomJson ? JSON.parse(roomJson) : null;
       if (!room)
@@ -191,30 +192,49 @@ export async function attachRedisRooms(
       const ttl = people ? 6 * 3600 : Math.ceil(emptyMs / 1000);
 
       // Persist only while this mutation still owns the room lock.
-      const committed = await redis.eval(
+      const response = await redis.eval(
         `if redis.call('get', KEYS[1]) ~= ARGV[1] then
-          return 0
+          return {0, {}}
         end
+
         if ARGV[2] == '1' then
           redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[4])
+          local indexed = redis.pcall('smembers', KEYS[3])
+          if indexed.err then
+            return {1, {}, 0}
+          end
+          return {1, indexed, 1}
         else
           redis.call('del', KEYS[2])
         end
-        return 1`,
-        2,
+
+        return {1, {}, 0}`,
+        3,
         lockKey(code),
         key(code),
+        aiSessions.roomSessionIndexKey(code),
         token,
         open ? '1' : '0',
         open ? JSON.stringify(room) : '',
         String(ttl),
       );
 
+      const committed = response[0];
+      const indexedSessions =
+        Number(response[2]) === 1 && Array.isArray(response[1])
+          ? response[1]
+          : undefined;
+
       if (Number(committed) !== 1)
         throw new Error('This room is busy. Please try again.');
       if (open) {
         try {
-          await aiSessions.touchRoom(code, ttl, { token });
+          const refreshed = await aiSessions.touchRoom(
+            code,
+            ttl,
+            { token, release: true, indexedSessions },
+          );
+          lockReleased = Number(refreshed) === 1;
         } catch (error) {
           console.error('Could not refresh AI room retention:', error);
         }
@@ -222,12 +242,14 @@ export async function attachRedisRooms(
       dropped = droppedUploads(before, open ? room.playlist : []);
       result = { value, room };
     } finally {
-      await redis.eval(
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-        1,
-        lockKey(code),
-        token,
-      );
+      if (!lockReleased) {
+        await redis.eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+          1,
+          lockKey(code),
+          token,
+        );
+      }
     }
     if (roomDeleted) {
       try {

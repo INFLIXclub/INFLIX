@@ -758,6 +758,57 @@ test('touchRoom caps retention at the authoritative room TTL', async () => {
   }
 });
 
+test('touchRoom refreshes retention and releases its owned lock atomically', async () => {
+  const { store, redis } = await setup();
+  const lock = `inflix:lock:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+  const shared = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+    await redis.set(room, '{}', 'EX', 600);
+    await redis.set(lock, 'valid-owner', 'PX', 30000);
+    await redis.expire(shared, 60);
+
+    const result = await store.touchRoom(roomCode, 600, {
+      token: 'valid-owner',
+      release: true,
+    });
+
+    assert.equal(Number(result), 1);
+    assert.equal(await redis.get(lock), null);
+    assert.ok(await redis.ttl(shared) >= 598);
+    assert.equal(await redis.exists(room), 1);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom cannot release a replacement owner lock', async () => {
+  const { store, redis } = await setup();
+  const lock = `inflix:lock:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+  const shared = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+    await redis.set(room, '{}', 'EX', 600);
+    await redis.set(lock, 'replacement-owner', 'PX', 30000);
+    await redis.expire(shared, 300);
+
+    const result = await store.touchRoom(roomCode, 60, {
+      token: 'stale-owner',
+      release: true,
+    });
+
+    assert.equal(Number(result), 0);
+    assert.equal(await redis.get(lock), 'replacement-owner');
+    assert.ok(await redis.ttl(shared) > 120);
+  } finally {
+    await redis.quit();
+  }
+});
+
 test('concurrent session creation preserves a single session identity', async () => {
   const { store, redis } = await setup();
   const prefix = `inflix:ai:v1:room:${roomCode}`;

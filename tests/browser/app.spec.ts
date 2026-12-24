@@ -1563,3 +1563,210 @@ test('IZO aborts pending attachment downloads when the conversation unmounts', a
       audit.aborted === audit.started;
   }).toBe(true);
 });
+
+for (const networkDelayMs of [0, 400]) {
+test(`native video maintains precise playback synchronization (${networkDelayMs}ms delay)`, async ({ page: host, browser }) => {
+  let delayedCommands = 0;
+  let forwardedCommands = 0;
+
+  if (networkDelayMs > 0) {
+    await host.routeWebSocket(/socket\.io/, (route) => {
+      const server = route.connectToServer();
+
+      route.onMessage((message) => {
+        if (
+          typeof message === 'string' &&
+          message.includes('"playback:update"')
+        ) {
+          delayedCommands++;
+
+          setTimeout(() => {
+            forwardedCommands++;
+            server.send(message);
+          }, networkDelayMs);
+
+          return;
+        }
+
+        server.send(message);
+      });
+    });
+  }
+
+  const guestContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+  });
+
+  try {
+    const guest = await guestContext.newPage();
+
+    await host.route('https://media.example.test/flower.mp4', serveMedia);
+    await guest.route('https://media.example.test/flower.mp4', serveMedia);
+
+    await createRoom(host, 'Precision Host');
+    await joinRoom(guest, host.url(), 'Precision Guest');
+    await addFixture(host);
+
+    await currentTitle(guest, 'A moment in the garden');
+
+    const hostVideo = host.locator('.player-screen video');
+    const guestVideo = guest.locator('.player-screen video');
+
+    await expect.poll(() =>
+      guestVideo.evaluate((video: HTMLVideoElement) => video.readyState)
+    ).toBeGreaterThanOrEqual(2);
+
+    const measureDrift = async () => {
+      const [a, b] = await Promise.all([
+        hostVideo.evaluate((video: HTMLVideoElement) => ({
+          time: video.currentTime,
+          measuredAt: Date.now(),
+          paused: video.paused,
+          rate: video.playbackRate,
+        })),
+        guestVideo.evaluate((video: HTMLVideoElement) => ({
+          time: video.currentTime,
+          measuredAt: Date.now(),
+          paused: video.paused,
+          rate: video.playbackRate,
+        })),
+      ]);
+
+      const now = Math.max(a.measuredAt, b.measuredAt);
+
+      const position = (sample: typeof a) =>
+        sample.time + (
+          sample.paused
+            ? 0
+            : (now - sample.measuredAt) * sample.rate / 1000
+        );
+
+      return Math.round(
+        Math.abs(position(a) - position(b)) * 1000
+      );
+    };
+
+    await host.getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).last().click();
+
+    await expect.poll(() =>
+      hostVideo.evaluate((video: HTMLVideoElement) => video.paused)
+    ).toBe(false);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((video: HTMLVideoElement) => video.paused)
+    ).toBe(false);
+
+    await expect.poll(measureDrift, {
+      timeout: 5000,
+      intervals: [100, 200, 300],
+    }).toBeLessThanOrEqual(200);
+
+    const samples: number[] = [];
+
+    for (let i = 0; i < 10; i++) {
+      samples.push(await measureDrift());
+      await host.waitForTimeout(200);
+    }
+
+    const average = Math.round(
+      samples.reduce((sum, value) => sum + value, 0) / samples.length
+    );
+
+    console.log('Playback precision:', {
+      samplesMs: samples,
+      averageMs: average,
+      maximumMs: Math.max(...samples),
+    });
+
+    expect(average).toBeLessThanOrEqual(200);
+    expect(Math.max(...samples)).toBeLessThanOrEqual(350);
+
+    // Pause both devices and verify their positions agree.
+    await host.getByRole('button', {
+      name: 'Pause for everyone',
+      exact: true,
+    }).last().click();
+
+    for (const video of [hostVideo, guestVideo]) {
+      await expect.poll(() =>
+        video.evaluate((el: HTMLVideoElement) => el.paused)
+      ).toBe(true);
+    }
+
+    await expect.poll(measureDrift).toBeLessThanOrEqual(150);
+    console.log('Paused drift:', await measureDrift(), 'ms');
+
+    // Return to the beginning to avoid reaching the fixture's end.
+    await host.getByRole('slider', {
+      name: 'Seek for everyone',
+    }).fill('0');
+
+    for (const video of [hostVideo, guestVideo]) {
+      await expect.poll(() =>
+        video.evaluate((el: HTMLVideoElement) => el.currentTime)
+      ).toBeLessThanOrEqual(0.15);
+    }
+
+    // Resume and verify both players converge again.
+    await host.getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).last().click();
+
+    for (const video of [hostVideo, guestVideo]) {
+      await expect.poll(() =>
+        video.evaluate((el: HTMLVideoElement) => el.paused)
+      ).toBe(false);
+    }
+
+    await expect.poll(measureDrift, {
+      timeout: 5000,
+      intervals: [100, 200, 300],
+    }).toBeLessThanOrEqual(200);
+
+    console.log('Resume drift:', await measureDrift(), 'ms');
+
+    // Simulate a guest falling behind or jumping ahead.
+    const injectedDrift = await guestVideo.evaluate(
+      (el: HTMLVideoElement) => {
+        const before = el.currentTime;
+        el.currentTime = before + 1.5;
+        return Math.abs(el.currentTime - before);
+      },
+    );
+
+    expect(injectedDrift).toBeGreaterThanOrEqual(1);
+
+    const recoveryStarted = Date.now();
+
+    await expect.poll(measureDrift, {
+      timeout: 5000,
+      intervals: [100, 150, 200],
+    }).toBeLessThanOrEqual(200);
+
+    console.log('Drift recovery:', {
+      injectedDriftMs: Math.round(injectedDrift * 1000),
+      recoveryMs: Date.now() - recoveryStarted,
+      remainingDriftMs: await measureDrift(),
+    });
+
+    if (networkDelayMs > 0) {
+      expect(delayedCommands).toBeGreaterThanOrEqual(4);
+      await expect.poll(() => forwardedCommands)
+        .toBe(delayedCommands);
+    }
+
+    console.log('Network simulation:', {
+      networkDelayMs,
+      delayedCommands,
+      forwardedCommands,
+    });
+
+  } finally {
+    await guestContext.close();
+  }
+});
+}
