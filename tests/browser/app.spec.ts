@@ -1770,3 +1770,210 @@ test(`native video maintains precise playback synchronization (${networkDelayMs}
   }
 });
 }
+
+test('chat composer clears immediately during delayed message delivery', async ({
+  page,
+  browser,
+}) => {
+  let intercepted = 0;
+  let forwarded = 0;
+
+  await page.routeWebSocket(/socket\.io/, (route) => {
+    const server = route.connectToServer();
+
+    route.onMessage((message) => {
+      if (
+        typeof message === 'string' &&
+        message.includes('"chat:send"')
+      ) {
+        intercepted++;
+
+        setTimeout(() => {
+          forwarded++;
+          server.send(message);
+        }, 1500);
+
+        return;
+      }
+
+      server.send(message);
+    });
+  });
+
+  const url = await createRoom(page);
+  const context = await browser.newContext();
+
+  try {
+    const guest = await context.newPage();
+    await joinRoom(guest, url);
+
+    for (const participant of [page, guest]) {
+      await participant
+        .getByRole('navigation', { name: 'Room controls' })
+        .getByRole('button', { name: 'Chat', exact: true })
+        .click();
+    }
+
+    const composer = page.getByRole('textbox', {
+      name: 'Message your room',
+    });
+
+    const sendButton = page.getByRole('button', {
+      name: 'Send message',
+      exact: true,
+    });
+
+    await composer.fill('Jigggy');
+
+    await composer.evaluate((input: HTMLInputElement) => {
+      input.form!.addEventListener('submit', () => {
+        const started = performance.now();
+
+        const measure = () => {
+          if (input.value === '') {
+            input.dataset.clearLatency = String(
+              performance.now() - started
+            );
+          } else if (performance.now() - started < 2000) {
+            requestAnimationFrame(measure);
+          }
+        };
+
+        requestAnimationFrame(measure);
+      }, { once: true, capture: true });
+    });
+
+    await sendButton.click();
+
+    await expect(composer).toHaveValue('', {
+      timeout: 500,
+    });
+
+    await expect(composer).toHaveAttribute(
+      'data-clear-latency', /.+/
+    );
+
+    const latency = Number(
+      await composer.getAttribute('data-clear-latency')
+    );
+
+    console.log('Actual composer response:', latency, 'ms');
+
+    expect(latency).toBeLessThan(100);
+
+    expect(intercepted).toBe(1);
+    expect(forwarded).toBe(0);
+
+    await expect(
+      sendButton.locator('.spin')
+    ).toHaveCount(0);
+
+    await expect(
+      page.locator('.chat-messages')
+        .getByText('Jigggy', { exact: true })
+    ).toHaveCount(0);
+
+    await composer.fill('Next message');
+
+    await expect(
+      guest.locator('.chat-messages')
+        .getByText('Jigggy', { exact: true })
+    ).toBeVisible();
+
+    await expect(
+      page.locator('.chat-messages')
+        .getByText('Jigggy', { exact: true })
+    ).toHaveCount(1);
+
+    await expect(composer).toHaveValue('Next message');
+    await expect(sendButton).toBeEnabled();
+
+    expect(forwarded).toBe(1);
+
+    console.log('Chat delivery confirmed by server.');
+  } finally {
+    await context.close();
+  }
+});
+
+test('chat composer restores text when message submission fails', async ({
+  page,
+}) => {
+  let rejected = 0;
+
+  await page.routeWebSocket(/socket\.io/, (route) => {
+    const server = route.connectToServer();
+
+    route.onMessage((message) => {
+      if (typeof message === 'string') {
+        const match = message.match(
+          /^42(\d+)\["chat:send"/
+        );
+
+        if (match && rejected === 0) {
+          rejected++;
+
+          setTimeout(() => {
+            route.send(
+              `43${match[1]}${JSON.stringify([{
+                ok: false,
+                error: 'Message could not be sent. Please try again.',
+              }])}`
+            );
+          }, 1000);
+
+          return;
+        }
+      }
+
+      server.send(message);
+    });
+  });
+
+  await createRoom(page);
+
+  await page
+    .getByRole('navigation', { name: 'Room controls' })
+    .getByRole('button', { name: 'Chat', exact: true })
+    .click();
+
+  const composer = page.getByRole('textbox', {
+    name: 'Message your room',
+  });
+
+  const sendButton = page.getByRole('button', {
+    name: 'Send message',
+    exact: true,
+  });
+
+  await composer.fill('Recover this message');
+  await sendButton.click();
+
+  await expect(composer).toHaveValue('', {
+    timeout: 500,
+  });
+
+  await expect(composer).toHaveValue(
+    'Recover this message'
+  );
+
+  expect(rejected).toBe(1);
+
+  await expect(sendButton).toBeEnabled();
+
+  await expect(
+    page.locator('.chat-messages')
+      .getByText('Recover this message', { exact: true })
+  ).toHaveCount(0);
+
+  await sendButton.click();
+
+  await expect(
+    page.locator('.chat-messages')
+      .getByText('Recover this message', { exact: true })
+  ).toHaveCount(1);
+
+  await expect(composer).toHaveValue('');
+
+  console.log('Failed message restored and resent successfully.');
+});

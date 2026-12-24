@@ -768,13 +768,18 @@ async function handleAccountLogout() {
   );
   async function send(event: React.FormEvent) {
     event.preventDefault();
-    if (!draft.trim() || sending) return;
-    askNotifications();
+
+    const text = draft.trim();
+    if (!text || sending || !connected) return;
+
     setSending(true);
+    setDraft('');
+
     try {
-      await request('chat:send', { text: draft.trim() });
-      setDraft('');
+      askNotifications();
+      await request('chat:send', { text });
     } catch (e) {
+      setDraft(current => current ? `${text} ${current}` : text);
       notify((e as Error).message);
     } finally {
       setSending(false);
@@ -1247,7 +1252,7 @@ async function handleAccountLogout() {
                     aria-label="Send message"
                     disabled={!draft.trim() || sending || !connected}
                   >
-                    {sending ? <LoaderCircle size={17} className="spin" /> : <Send size={17} />}
+                    <Send size={17} />
                   </button>
                 </form>
               </div>
