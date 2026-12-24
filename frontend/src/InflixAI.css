@@ -3725,3 +3725,10 @@
   top: -2px !important;
   right: -2px !important;
 }
+
+/* IZO — subtle header vertical alignment */
+.inflix-ai .inflix-ai-panel > .inflix-ai-header > .inflix-ai-brand,
+.inflix-ai .inflix-ai-panel > .inflix-ai-header > .inflix-ai-header-actions {
+  position: relative !important;
+  top: 5px !important;
+}

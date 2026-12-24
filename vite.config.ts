@@ -10,6 +10,11 @@ export default defineConfig(({ command }) => ({
     'import.meta.env.VITE_SOCKET_PATH': JSON.stringify(
       process.env.VERCEL ? '/api/socket' : '/socket.io'
     ),
+    'import.meta.env.VITE_SOCKET_ORIGIN': JSON.stringify(
+      process.env.VERCEL
+        ? 'https://inflix-backend-production.up.railway.app'
+        : ''
+    ),
   },
   build: {
     outDir: '../dist',

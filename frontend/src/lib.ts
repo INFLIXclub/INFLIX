@@ -3,8 +3,9 @@ import { io } from 'socket.io-client';
 import type { Identity, Media } from './types';
 
 const socketPath = import.meta.env.VITE_SOCKET_PATH || '/socket.io';
+const socketOrigin = import.meta.env.VITE_SOCKET_ORIGIN || undefined;
 
-export const socket = io({
+export const socket = io(socketOrigin, {
   path: socketPath,
   transports: socketPath === '/api/socket' ? ['websocket'] : undefined,
   autoConnect: false,
