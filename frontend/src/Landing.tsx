@@ -422,21 +422,34 @@ export default function Landing({
   const selected = categories[tab];
   const [installVisible, setInstallVisible] = useState(false);
   useEffect(() => {
+    let observer: IntersectionObserver | undefined;
+
+    const revealInstall = () => {
+      setInstallVisible(true);
+      observer?.disconnect();
+      window.clearTimeout(timer);
+    };
+
+    // Reveal after 10 seconds even if the visitor does not scroll.
+    const timer = window.setTimeout(revealInstall, 10000);
+
     const section = root.current?.querySelector('.l-manifesto');
-    if (!section) return;
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInstallVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.15 },
-    );
+    if (section && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry?.isIntersecting) revealInstall();
+        },
+        { threshold: 0.15 },
+      );
 
-    observer.observe(section);
-    return () => observer.disconnect();
+      observer.observe(section);
+    }
+
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, []);
   useLandingMotion(root);
   usePointerDepth(root);

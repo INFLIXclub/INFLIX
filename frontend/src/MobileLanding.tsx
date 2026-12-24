@@ -311,21 +311,36 @@ export default function MobileLanding({
 
   useLandingMotion(root);
 
-  // The install prompt appears once the visitor has reached the manifesto.
+  // Reveal the install prompt on scroll or after a short delay.
   useEffect(() => {
+    let observer: IntersectionObserver | undefined;
+
+    const revealInstall = () => {
+      setInstallVisible(true);
+      observer?.disconnect();
+      window.clearTimeout(timer);
+    };
+
+    // Reveal after 10 seconds even if the visitor does not scroll.
+    const timer = window.setTimeout(revealInstall, 10000);
+
     const section = root.current?.querySelector('.l-manifesto');
-    if (!section) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInstallVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.15 },
-    );
-    observer.observe(section);
-    return () => observer.disconnect();
+
+    if (section && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry?.isIntersecting) revealInstall();
+        },
+        { threshold: 0.15 },
+      );
+
+      observer.observe(section);
+    }
+
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, []);
 
   // Progressive navbar reveal. The current scroll position is always the
