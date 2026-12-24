@@ -125,6 +125,53 @@ test('Redis shares room state and Socket.IO events across independent servers', 
       redis.smembers = originalSmembers;
       redis.get = originalGet;
     }
+    // A lost acknowledgment must not cause a duplicate message.
+    const messageId = randomUUID();
+    const payload = {
+      id: messageId,
+      text: 'Redis safe retry message',
+    };
+
+    const incoming = next(guest, 'room:state');
+    const first = await emit(host, 'chat:send', payload);
+
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.message.id, messageId);
+    assert.equal(first.message.personId, hostIdentity.id);
+
+    const delivered = await incoming;
+
+    assert.equal(
+      delivered.messages.filter(m => m.id === messageId).length,
+      1,
+    );
+
+    const retryState = next(guest, 'room:state');
+    const retry = await emit(host, 'chat:send', payload);
+
+    assert.equal(retry.ok, true, retry.error);
+    assert.deepEqual(retry.message, first.message);
+
+    assert.equal(
+      (await retryState).messages.filter(m => m.id === messageId).length,
+      1,
+    );
+
+    const collision = await emit(guest, 'chat:send', payload);
+    assert.equal(collision.ok, false);
+
+    const changed = await emit(host, 'chat:send', {
+      id: messageId,
+      text: 'Different message',
+    });
+    assert.equal(changed.ok, false);
+
+    const invalid = await emit(host, 'chat:send', {
+      id: 'invalid-id',
+      text: 'Invalid identifier',
+    });
+    assert.equal(invalid.ok, false);
+
     const add = await emit(host, 'media:add', {
       title: 'Our movie',
       url: 'https://example.com/video.mp4',

@@ -608,18 +608,50 @@ export async function attachRedisRooms(
       io.in(room.code).socketsLeave(room.code);
     });
     event('chat:send', async (data) => {
-      const text = z.string().trim().min(1).max(1500).parse(data.text);
-      await change((room) => {
+      const input = z.object({
+        text: z.string().trim().min(1).max(1500),
+        id: z.string().uuid().optional(),
+        roomCode: z.string().min(1).max(16).optional(),
+        personId: z.string().min(1).max(64).optional(),
+      }).parse(data);
+
+      const { value: message } = await change((room) => {
         const person = room.people[socket.data.personId];
-        room.messages.push({
-          id: randomUUID(),
+
+        if (
+          (input.roomCode && input.roomCode !== room.code) ||
+          (input.personId && input.personId !== person.id)
+        ) {
+          throw new Error('Your room membership changed.');
+        }
+        const id = input.id || randomUUID();
+        const existing = room.messages.find((message) => message.id === id);
+
+        if (existing) {
+          if (
+            existing.system ||
+            existing.personId !== person.id ||
+            existing.text !== input.text
+          ) {
+            throw new Error('Invalid message identifier.');
+          }
+          return existing;
+        }
+
+        const message = {
+          id,
           personId: person.id,
           name: person.name,
-          text,
+          text: input.text,
           at: Date.now(),
-        });
+        };
+
+        room.messages.push(message);
         room.messages = room.messages.slice(-MAX_MESSAGES);
+        return message;
       });
+
+      return { message };
     });
     event('reaction:send', async (data) => {
       const room = await current();

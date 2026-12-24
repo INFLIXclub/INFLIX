@@ -617,3 +617,57 @@ test('screen sharing requires one host grant per guest capture and keeps playbac
   host.disconnect();
   assert.ok((await dropped).participants.every(p => !p.screenId));
 });
+
+
+test('chat message IDs support safe retries and prevent identity collisions', async () => {
+  const { host, room, identity } = await setup();
+  const { socket } = await guest(room);
+
+  const id = randomUUID();
+  const payload = { id, text: 'Safe retry message' };
+
+  const first = await emit(host, 'chat:send', payload);
+
+  assert.equal(first.ok, true);
+  assert.equal(first.message.id, id);
+  assert.equal(first.message.personId, identity.id);
+
+  const retry = await emit(host, 'chat:send', payload);
+
+  assert.equal(retry.ok, true);
+  assert.deepEqual(retry.message, first.message);
+
+  assert.equal(
+    service.rooms.get(room.code).messages.filter(m => m.id === id).length,
+    1
+  );
+
+  const collision = await emit(socket, 'chat:send', payload);
+  assert.equal(collision.ok, false);
+
+  const changed = await emit(host, 'chat:send', {
+    id,
+    text: 'Different message',
+  });
+  assert.equal(changed.ok, false);
+
+  const invalid = await emit(host, 'chat:send', {
+    id: 'invalid-id',
+    text: 'Invalid identifier',
+  });
+  assert.equal(invalid.ok, false);
+
+  const legacy = await emit(host, 'chat:send', {
+    text: 'Legacy client message',
+  });
+
+  assert.equal(legacy.ok, true);
+  assert.ok(legacy.message.id);
+
+  const late = await guest(room, 'Late arrival');
+
+  assert.equal(
+    late.room.messages.filter(m => m.id === id).length,
+    1
+  );
+});

@@ -446,11 +446,47 @@ export function attachRooms(
     });
     event('chat:send', (data) => {
       const room = current();
-      const { text } = z.object({ text: z.string().trim().min(1).max(1500) }).parse(data);
+      const input = z.object({
+        text: z.string().trim().min(1).max(1500),
+        id: z.string().uuid().optional(),
+        roomCode: z.string().min(1).max(16).optional(),
+        personId: z.string().min(1).max(64).optional(),
+      }).parse(data);
+
       const p = room.people.get(socket.data.personId);
-      room.messages.push({ id: randomUUID(), personId: p.id, name: p.name, text, at: Date.now() });
+
+      if (
+        (input.roomCode && input.roomCode !== room.code) ||
+        (input.personId && input.personId !== p.id)
+      ) {
+        throw new Error('Your room membership changed.');
+      }
+      const id = input.id || randomUUID();
+      const existing = room.messages.find((message) => message.id === id);
+
+      if (existing) {
+        if (
+          existing.system ||
+          existing.personId !== p.id ||
+          existing.text !== input.text
+        ) {
+          throw new Error('Invalid message identifier.');
+        }
+        return { message: existing };
+      }
+
+      const message = {
+        id,
+        personId: p.id,
+        name: p.name,
+        text: input.text,
+        at: Date.now(),
+      };
+
+      room.messages.push(message);
       room.messages = room.messages.slice(-MAX_MESSAGES);
       broadcast(room);
+      return { message };
     });
     event('reaction:send', (data) => {
       const room = current();
