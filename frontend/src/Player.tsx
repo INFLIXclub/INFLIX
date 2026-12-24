@@ -66,6 +66,7 @@ const QUALITY_LABELS: Record<string, string> = {
 };
 
 export default function Player({
+  connected,
   room,
   meId,
   identity,
@@ -80,6 +81,7 @@ export default function Player({
   roomPanel = null,
   worldOpen,
 }: {
+  connected: boolean;
   room: Room;
   meId: string;
   identity: Identity;
@@ -101,6 +103,33 @@ export default function Player({
   const engineRef = useRef<Engine | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const state = useRef(room.playback);
+  const playbackQueue = useRef<Promise<void>>(Promise.resolve());
+  const pendingPlayback = useRef(new Set<symbol>());
+  const playbackMounted = useRef(false);
+
+  useEffect(() => {
+    playbackMounted.current = true;
+
+    return () => {
+      playbackMounted.current = false;
+      pendingPlayback.current.clear();
+    };
+  }, []);
+  const confirmedPlayback = useRef({
+    roomCode: room.code,
+    mediaId: room.currentId,
+    playback: room.playback,
+  });
+  const playbackContext = useRef({
+    roomCode: room.code,
+    mediaId: room.currentId,
+    canControl,
+  });
+  playbackContext.current = {
+    roomCode: room.code,
+    mediaId: room.currentId,
+    canControl,
+  };
   const offset = useRef(room.serverTime - Date.now());
   const clockSamples = useRef<{ rtt: number; offset: number }[]>([]);
   const lastSeek = useRef(0);
@@ -394,6 +423,7 @@ export default function Player({
           if (
             silencedRef.current ||
             engineRef.current !== engine ||
+            !state.current.playing ||
             document.visibilityState !== 'visible'
           )
             throw new Error('Playback was blocked.');
@@ -443,21 +473,73 @@ export default function Player({
       el?.removeEventListener('pause', resumeHidden);
     };
   }, [resumeHidden]);
-  useEffect(() => {
-    state.current = room.playback;
-    setPlayback(room.playback);
+  const reconcilePlayback = useCallback((
+    incoming: Playback,
+    mediaId: string | null,
+    roomCode: string,
+  ) => {
+    const context = playbackContext.current;
+
+    if (
+      !playbackMounted.current ||
+      context.roomCode !== roomCode ||
+      context.mediaId !== mediaId
+    ) return;
+
+    const previous = confirmedPlayback.current;
+
+    const changed =
+      previous.roomCode !== roomCode ||
+      previous.mediaId !== mediaId;
+
+    if (!changed && incoming.updatedAt < previous.playback.updatedAt)
+      return;
+
+    confirmedPlayback.current = {
+      roomCode,
+      mediaId,
+      playback: incoming,
+    };
+
+    if (changed) pendingPlayback.current.clear();
+
+    if (pendingPlayback.current.size > 0) return;
+
+    state.current = incoming;
+    setPlayback(incoming);
     apply();
-  }, [room.playback, apply]);
+  }, [apply]);
+
+  useEffect(() => {
+    reconcilePlayback(room.playback, room.currentId, room.code);
+  }, [
+    room.playback,
+    room.currentId,
+    room.code,
+    reconcilePlayback,
+  ]);
   useEffect(() => {
     const receive = (data: { playback: Playback; currentId: string }) => {
       if (data.currentId !== mediaIdRef.current) return;
-      state.current = data.playback;
-      setPlayback(data.playback);
-      apply();
+      reconcilePlayback(
+        data.playback,
+        data.currentId,
+        playbackContext.current.roomCode,
+      );
     };
     const ping = async () => {
+      if (!socket.connected || !playbackMounted.current) return;
+
+      const connectionId = socket.id;
       const start = Date.now();
       const clock = await request<{ serverTime: number }>('clock:ping');
+
+      if (
+        !playbackMounted.current ||
+        !socket.connected ||
+        socket.id !== connectionId
+      ) return;
+
       const rtt = Date.now() - start;
       clockSamples.current = [
         ...clockSamples.current.slice(-7),
@@ -467,23 +549,56 @@ export default function Player({
       offset.current = clockSamples.current.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
     };
     const sync = async () => {
-      if (!socket.connected) return;
+      if (!connected || !socket.connected || !playbackMounted.current) return;
+
+      const connectionId = socket.id;
+      const roomCode = playbackContext.current.roomCode;
+      const mediaId = playbackContext.current.mediaId;
+
+      const valid = () =>
+        playbackMounted.current &&
+        socket.connected &&
+        socket.id === connectionId &&
+        playbackContext.current.roomCode === roomCode &&
+        playbackContext.current.mediaId === mediaId;
+
       try {
-        await ping();
-        receive(await request<{ playback: Playback; currentId: string }>('playback:sync'));
+        const [confirmed] = await Promise.all([
+          request<{
+            playback: Playback;
+            currentId: string;
+          }>('playback:sync'),
+          ping().catch(() => {}),
+        ]);
+
+        if (valid() && confirmed.currentId === mediaId)
+          reconcilePlayback(confirmed.playback, mediaId, roomCode);
       } catch {
         /* reconnect will restore state */
       }
     };
     // A reconnect may reach a different server, so re-measure the clock with a quick burst.
     const calibrate = async () => {
+      if (!socket.connected || !playbackMounted.current) return;
+
+      const connectionId = socket.id;
       clockSamples.current = [];
-      for (let i = 0; i < 4 && socket.connected; i++) await ping().catch(() => {});
+
+      // Recover playback immediately while calibrating the clock.
       void sync();
+
+      for (let i = 0; i < 3; i++) {
+        if (
+          !playbackMounted.current ||
+          !socket.connected ||
+          socket.id !== connectionId
+        ) return;
+
+        await ping().catch(() => {});
+      }
     };
     socket.on('playback:state', receive);
-    socket.on('connect', calibrate);
-    void calibrate();
+    if (connected) void calibrate();
     // Back from the background (timers were throttled, the player may have been paused): catch up.
     let resumeTimer: number | undefined;
     const shown = () => {
@@ -520,11 +635,10 @@ export default function Player({
       window.clearTimeout(resumeTimer);
       document.removeEventListener('visibilitychange', shown);
       socket.off('playback:state', receive);
-      socket.off('connect', calibrate);
       clearInterval(timer);
       clearInterval(driftTimer);
     };
-  }, [apply]);
+  }, [apply, reconcilePlayback, connected]);
   // Friends fetch a file that's open on this device from it, and this device does the same.
   useEffect(() => shareFiles(), []);
   useEffect(() => {
@@ -772,11 +886,109 @@ export default function Player({
   }, [playback.playing, media, plainEmbed]);
   async function update(patch: Partial<Playback>) {
     if (!canControl || !room.currentId) return;
-    try {
-      await request('playback:update', { mediaId: room.currentId, ...patch });
-    } catch (e) {
-      notify((e as Error).message);
-    }
+
+    const roomCode = room.code;
+    const mediaId = room.currentId;
+    const connectionId = socket.id;
+    const mutation = Symbol('playback');
+    pendingPlayback.current.add(mutation);
+
+    const operation = playbackQueue.current.then(async () => {
+      const context = playbackContext.current;
+
+      if (
+        !playbackMounted.current ||
+        context.roomCode !== roomCode ||
+        context.mediaId !== mediaId ||
+        !context.canControl ||
+        !socket.connected ||
+        socket.id !== connectionId
+      ) return;
+
+      try {
+        const confirmed = await request<{
+          playback: Playback;
+          currentId: string;
+        }>('playback:update', { mediaId, ...patch });
+
+        if (
+          playbackMounted.current &&
+          socket.connected &&
+          socket.id === connectionId &&
+          confirmed.playback &&
+          confirmed.currentId === mediaId
+        ) {
+          reconcilePlayback(
+            confirmed.playback,
+            mediaId,
+            roomCode,
+          );
+        }
+      } catch (e) {
+        const latest = playbackContext.current;
+
+        if (
+          playbackMounted.current &&
+          latest.roomCode === roomCode &&
+          latest.mediaId === mediaId &&
+          socket.id === connectionId
+        ) {
+          notify((e as Error).message);
+
+          // A failed acknowledgment does not prove the mutation failed.
+          // Read the authoritative state instead of repeating the command.
+          try {
+            const recovered = await request<{
+              playback: Playback;
+              currentId: string;
+            }>('playback:sync');
+
+            const context = playbackContext.current;
+
+            if (
+              playbackMounted.current &&
+              socket.connected &&
+              socket.id === connectionId &&
+              context.roomCode === roomCode &&
+              context.mediaId === mediaId &&
+              recovered.currentId === mediaId &&
+              recovered.playback
+            ) {
+              reconcilePlayback(
+                recovered.playback,
+                mediaId,
+                roomCode,
+              );
+            }
+          } catch {
+            // Keep the last confirmed state.
+            // Periodic synchronization will attempt recovery again.
+          }
+        }
+      }
+    });
+
+    const settled = operation.finally(() => {
+      if (!pendingPlayback.current.delete(mutation)) return;
+      if (!playbackMounted.current) return;
+      if (pendingPlayback.current.size > 0) return;
+
+      const confirmed = confirmedPlayback.current;
+
+      if (
+        confirmed.roomCode === roomCode &&
+        confirmed.mediaId === mediaId
+      ) {
+        reconcilePlayback(
+          confirmed.playback,
+          mediaId,
+          roomCode,
+        );
+      }
+    });
+
+    playbackQueue.current = settled.catch(() => {});
+    await settled;
   }
   function seek(value: number) {
     if (!canControl) return;
@@ -786,7 +998,22 @@ export default function Player({
     engineRef.current?.seek(value);
     setCurrentTime(value);
     clearTimeout(seekTimer.current);
+    const roomCode = room.code;
+    const mediaId = room.currentId;
+    const connectionId = socket.id;
+
     seekTimer.current = setTimeout(() => {
+      const context = playbackContext.current;
+
+      if (
+        !playbackMounted.current ||
+        !socket.connected ||
+        socket.id !== connectionId ||
+        context.roomCode !== roomCode ||
+        context.mediaId !== mediaId ||
+        !context.canControl
+      ) return;
+
       void update({ position: value });
     }, 100);
   }
@@ -816,7 +1043,30 @@ export default function Player({
       apply();
       return;
     }
-    await update({ playing: !playback.playing, position: here() });
+    if (!canControl || !room.currentId || !socket.connected) return;
+
+    const previous = state.current;
+    const now = Date.now() + offset.current;
+    const playing = !previous.playing;
+    const position = here();
+
+    const expected =
+      previous.position +
+      (previous.playing
+        ? (Math.max(0, now - previous.updatedAt) / 1000) * previous.rate
+        : 0);
+
+    state.current = {
+      ...previous,
+      playing,
+      position: position ?? expected,
+      updatedAt: now,
+    };
+
+    setPlayback(state.current);
+    apply();
+
+    await update({ playing, position });
   }
   async function next() {
     const index = room.playlist.findIndex((m) => m.id === room.currentId);

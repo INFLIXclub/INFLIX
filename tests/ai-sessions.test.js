@@ -470,7 +470,7 @@ test('legacy inline Redis histories migrate to the message list without losing m
 });
 
 
-test('touchRoom pipelines all indexed AI retention keys in one execution', async () => {
+test('touchRoom refreshes all indexed AI retention keys in one Lua execution', async () => {
   const { store, redis } = await setup();
   const prefix = `inflix:ai:v1:room:${roomCode}`;
 
@@ -492,26 +492,12 @@ test('touchRoom pipelines all indexed AI retention keys in one execution', async
     await redis.hset(`${prefix}:visibility`, alice, '0');
     await redis.hset(`${prefix}:identity`, alice, 'test-hash');
 
-    const originalPipeline = redis.pipeline.bind(redis);
+    const originalEval = redis.eval.bind(redis);
     let executions = 0;
-    const commands = [];
 
-    redis.pipeline = () => {
-      const pipeline = originalPipeline();
-      const expire = pipeline.expire.bind(pipeline);
-      const exec = pipeline.exec.bind(pipeline);
-
-      pipeline.expire = (key, ttl) => {
-        commands.push([key, ttl]);
-        return expire(key, ttl);
-      };
-
-      pipeline.exec = (...args) => {
-        executions++;
-        return exec(...args);
-      };
-
-      return pipeline;
+    redis.eval = (...args) => {
+      executions++;
+      return originalEval(...args);
     };
 
     await store.touchRoom(roomCode, 120);
@@ -524,16 +510,6 @@ test('touchRoom pipelines all indexed AI retention keys in one execution', async
     ];
 
     assert.equal(executions, 1);
-    assert.equal(commands.length, expected.length);
-    assert.deepEqual(
-      commands.map(([key]) => key).sort(),
-      [...expected].sort(),
-    );
-
-    for (const [, ttl] of commands) {
-      assert.equal(ttl, 120);
-    }
-
     for (const key of expected) {
       const ttl = await redis.ttl(key);
       assert.ok(ttl >= 118 && ttl <= 120, `${key}: ${ttl}`);
@@ -573,6 +549,10 @@ test('touchRoom ignores invalid TTL values without issuing Redis commands', asyn
       assert.fail('Invalid TTL must not create a pipeline');
     };
 
+    redis.eval = async () => {
+      assert.fail('Invalid TTL must not execute Lua');
+    };
+
     for (const ttl of [0, -1, 1.5, NaN, Infinity, '120', null]) {
       await store.touchRoom(roomCode, ttl);
     }
@@ -581,23 +561,13 @@ test('touchRoom ignores invalid TTL values without issuing Redis commands', asyn
   }
 });
 
-test('touchRoom propagates individual Redis pipeline command failures', async () => {
+test('touchRoom propagates Redis Lua execution failures', async () => {
   const { store, redis } = await setup();
   const failure = new Error('Simulated expiration failure');
 
   try {
-    const originalPipeline = redis.pipeline.bind(redis);
-
-    redis.pipeline = () => {
-      const pipeline = originalPipeline();
-
-      pipeline.exec = async () => [
-        [null, 0],
-        [failure, null],
-        [null, 0],
-      ];
-
-      return pipeline;
+    redis.eval = async () => {
+      throw failure;
     };
 
     await assert.rejects(
@@ -724,6 +694,224 @@ test('returning participant optimization preserves identity token enforcement', 
     assert.equal(await store.verifyParticipantIdentity({
       roomCode, participantId: alice, participantToken: token,
     }), true);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom rejects retention updates from a stale room lock owner', async () => {
+  const { store, redis } = await setup();
+  const lock = `inflix:lock:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+  const shared = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+
+    await redis.set(room, '{}', 'EX', 120);
+    await redis.set(lock, 'replacement-owner', 'PX', 30000);
+    await redis.expire(shared, 300);
+
+    const result = await store.touchRoom(roomCode, 60, {
+      token: 'stale-owner',
+    });
+
+    assert.equal(Number(result), 0);
+    assert.ok(await redis.ttl(shared) > 120);
+    assert.equal(await redis.get(lock), 'replacement-owner');
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('touchRoom caps retention at the authoritative room TTL', async () => {
+  const { store, redis } = await setup();
+  const lock = `inflix:lock:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+  const shared = `inflix:ai:v1:room:${roomCode}:shared`;
+
+  try {
+    await store.getOrCreateSession({ roomCode, mode: 'shared' });
+
+    await redis.set(room, '{}', 'EX', 60);
+    await redis.set(lock, 'valid-owner', 'PX', 30000);
+    await redis.expire(shared, 300);
+
+    const result = await store.touchRoom(roomCode, 600, {
+      token: 'valid-owner',
+    });
+
+    assert.equal(Number(result), 1);
+
+    const ttl = await redis.ttl(shared);
+    assert.ok(ttl > 0 && ttl <= 60);
+
+    await redis.del(room);
+
+    const rejected = await store.touchRoom(roomCode, 600, {
+      token: 'valid-owner',
+    });
+
+    assert.equal(Number(rejected), 0);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('concurrent session creation preserves a single session identity', async () => {
+  const { store, redis } = await setup();
+  const prefix = `inflix:ai:v1:room:${roomCode}`;
+
+  try {
+    const sessions = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        store.getOrCreateSession({
+          roomCode,
+          mode: 'shared',
+        }),
+      ),
+    );
+
+    assert.equal(new Set(sessions.map(session => session.id)).size, 1);
+
+    const indexed = await redis.smembers(`${prefix}:index`);
+
+    assert.deepEqual(indexed, [`${prefix}:shared`]);
+    assert.ok(await redis.ttl(`${prefix}:shared`) > 0);
+    assert.ok(await redis.ttl(`${prefix}:index`) > 0);
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('repeated session creation preserves existing conversation history', async () => {
+  const { store, redis } = await setup();
+
+  try {
+    const original = await store.getOrCreateSession({
+      roomCode,
+      mode: 'shared',
+    });
+
+    await store.appendMessage({
+      roomCode,
+      mode: 'shared',
+      authorParticipantId: alice,
+      role: 'user',
+      content: 'Preserve this conversation',
+    });
+
+    const sessions = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        store.getOrCreateSession({
+          roomCode,
+          mode: 'shared',
+        }),
+      ),
+    );
+
+    for (const session of sessions) {
+      assert.equal(session.id, original.id);
+      assert.equal(session.version, 1);
+      assert.equal(session.messages.length, 1);
+      assert.equal(
+        session.messages[0].content,
+        'Preserve this conversation',
+      );
+    }
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('session created during retention refresh inherits the current room TTL', async () => {
+  const { redis } = await setup();
+  const prefix = `inflix:ai:v1:room:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+  const lock = `inflix:lock:${roomCode}`;
+
+  const store = createAiSessionStore(redis, {
+    getRoomTtlSeconds: code => redis.ttl(`inflix:room:${code}`),
+  });
+
+  try {
+    await redis.set(room, '{}', 'EX', 120);
+    await redis.set(lock, 'valid-owner', 'PX', 30000);
+
+    await store.getOrCreateSession({
+      roomCode,
+      mode: 'shared',
+    });
+
+    await redis.expire(room, 600);
+
+    const originalMembers = redis.smembers.bind(redis);
+    let inserted = false;
+
+    redis.smembers = async (...args) => {
+      const members = await originalMembers(...args);
+
+      if (args[0] === `${prefix}:index` && !inserted) {
+        inserted = true;
+
+        await store.getOrCreateSession({
+          roomCode,
+          mode: 'private',
+          participantId: alice,
+        });
+      }
+
+      return members;
+    };
+
+    const result = await store.touchRoom(roomCode, 600, {
+      token: 'valid-owner',
+    });
+
+    redis.smembers = originalMembers;
+
+    assert.equal(Number(result), 1);
+    assert.equal(inserted, true);
+
+    const indexed = await redis.smembers(`${prefix}:index`);
+
+    assert.equal(indexed.length, 2);
+
+    for (const key of [...indexed, `${prefix}:index`]) {
+      const ttl = await redis.ttl(key);
+      assert.ok(ttl >= 598 && ttl <= 600, `${key}: ${ttl}`);
+    }
+  } finally {
+    await redis.quit();
+  }
+});
+
+test('session creation cannot recreate AI state after room deletion', async () => {
+  const { redis } = await setup();
+  const prefix = `inflix:ai:v1:room:${roomCode}`;
+  const room = `inflix:room:${roomCode}`;
+
+  try {
+    await redis.set(room, '{}', 'EX', 120);
+
+    const store = createAiSessionStore(redis, {
+      getRoomTtlSeconds: async () => {
+        const ttl = await redis.ttl(room);
+        await redis.del(room);
+        return ttl;
+      },
+    });
+
+    await assert.rejects(
+      () => store.getOrCreateSession({
+        roomCode,
+        mode: 'shared',
+      }),
+      error => error.status === 410,
+    );
+
+    assert.equal(await redis.exists(`${prefix}:shared`), 0);
+    assert.equal(await redis.exists(`${prefix}:index`), 0);
   } finally {
     await redis.quit();
   }

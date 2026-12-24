@@ -512,11 +512,15 @@ export function attachRooms(
         rate: input.rate ?? room.playback.rate,
         updatedAt: Date.now(),
       };
-      io.to(room.code).emit('playback:state', {
+      const confirmed = {
         playback: room.playback,
         currentId: room.currentId,
         serverTime: Date.now(),
-      });
+      };
+
+      io.to(room.code).emit('playback:state', confirmed);
+
+      return confirmed;
     });
     event('playback:sync', () => {
       const room = current();

@@ -7,6 +7,11 @@ export default defineConfig(({ command }) => ({
   root: 'frontend',
   plugins: [react()],
   define: {
+    'import.meta.env.VITE_TEST_WEBSOCKET_ONLY': JSON.stringify(
+      command === 'serve' &&
+      process.env.PLAYWRIGHT_TEST === '1' &&
+      process.env.PLAYWRIGHT_WEBSOCKET_ONLY === '1'
+    ),
     'import.meta.env.VITE_SOCKET_PATH': JSON.stringify(
       process.env.VERCEL ? '/api/socket' : '/socket.io'
     ),

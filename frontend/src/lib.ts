@@ -7,7 +7,11 @@ const socketOrigin = import.meta.env.VITE_SOCKET_ORIGIN || undefined;
 
 export const socket = io(socketOrigin, {
   path: socketPath,
-  transports: socketPath === '/api/socket' ? ['websocket'] : undefined,
+  transports:
+    socketPath === '/api/socket' ||
+    import.meta.env.VITE_TEST_WEBSOCKET_ONLY === true
+      ? ['websocket']
+      : undefined,
   autoConnect: false,
   reconnection: true,
   reconnectionDelay: 500,

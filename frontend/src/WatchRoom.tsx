@@ -1066,6 +1066,7 @@ async function handleAccountLogout() {
             local={screen.owner.id === identity.id ? screen.stream : undefined}
             stop={screen.canStop ? screen.toggle : undefined} />
         ) : <Player
+          connected={connected}
           room={room}
           meId={identity.id}
           identity={identity}

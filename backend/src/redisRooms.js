@@ -139,20 +139,44 @@ export async function attachRedisRooms(
   };
   async function mutate(code, handler) {
     const token = randomUUID();
+    const deadline = Date.now() + 2000;
     let acquired = false;
-    for (let i = 0; i < 100; i++) {
-      if ((await redis.set(lockKey(code), token, 'PX', 3000, 'NX')) === 'OK') {
+    let roomJson = null;
+
+    // Acquire the room lock and retrieve its state in one round trip.
+    for (let i = 0; i < 100 && Date.now() < deadline; i++) {
+      const response = await redis.eval(
+        `local locked = redis.call(
+          'set', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX'
+        )
+        if not locked then
+          return {0, ''}
+        end
+        return {1, redis.call('get', KEYS[2]) or ''}`,
+        2,
+        lockKey(code),
+        key(code),
+        token,
+        '3000',
+      );
+
+      if (Number(response[0]) === 1) {
         acquired = true;
+        roomJson = response[1];
         break;
       }
-      await sleep(20);
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await sleep(Math.min(remaining, 20 + Math.random() * 20));
     }
+
     if (!acquired) throw new Error('This room is busy. Please try again.');
     let result,
       dropped = [],
       roomDeleted = false;
     try {
-      const room = await read(code);
+      const room = roomJson ? JSON.parse(roomJson) : null;
       if (!room)
         throw new Error('That room could not be found. Check the code or create a new one.');
       prune(room);
@@ -164,17 +188,33 @@ export async function attachRedisRooms(
       const people = Object.keys(room.people).length;
       const open = !room.closed && (people > 0 || room.playback.playing);
       roomDeleted = !open;
-      if (open)
-        await redis.set(
-          key(code),
-          JSON.stringify(room),
-          'EX',
-          people ? 6 * 3600 : Math.ceil(emptyMs / 1000),
-        );
-      else await redis.del(key(code));
+      const ttl = people ? 6 * 3600 : Math.ceil(emptyMs / 1000);
+
+      // Persist only while this mutation still owns the room lock.
+      const committed = await redis.eval(
+        `if redis.call('get', KEYS[1]) ~= ARGV[1] then
+          return 0
+        end
+        if ARGV[2] == '1' then
+          redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[4])
+        else
+          redis.call('del', KEYS[2])
+        end
+        return 1`,
+        2,
+        lockKey(code),
+        key(code),
+        token,
+        open ? '1' : '0',
+        open ? JSON.stringify(room) : '',
+        String(ttl),
+      );
+
+      if (Number(committed) !== 1)
+        throw new Error('This room is busy. Please try again.');
       if (open) {
         try {
-          await aiSessions.touchRoom(code, people ? 6 * 3600 : Math.ceil(emptyMs / 1000));
+          await aiSessions.touchRoom(code, ttl, { token });
         } catch (error) {
           console.error('Could not refresh AI room retention:', error);
         }
@@ -246,6 +286,36 @@ export async function attachRedisRooms(
           track(run());
         }
       });
+    // Recover stale socket membership using authoritative room state.
+    const ensureAvailable = async (nextCode = null) => {
+      const membership = socket.data;
+      const { code, personId } = membership;
+
+      if (!code || code === nextCode) return;
+
+      const room = await read(code);
+
+      if (socket.data !== membership) {
+        throw new Error('Your room membership changed. Please try again.');
+      }
+
+      if (
+        room &&
+        !room.closed &&
+        room.people[personId]?.socketId === socket.id
+      ) {
+        throw new Error('Leave your current room first.');
+      }
+
+      await socket.leave(code);
+
+      if (socket.data !== membership) {
+        throw new Error('Your room membership changed. Please try again.');
+      }
+
+      socket.data = {};
+    };
+
     const current = async (need) => {
       const code = socket.data.code,
         id = socket.data.personId;
@@ -257,11 +327,18 @@ export async function attachRedisRooms(
       return room;
     };
     const change = async (handler, { need, broadcastState = true } = {}) => {
-      const active = await current(need);
-      const { value, room } = await mutate(active.code, (room) => {
-        if (room.people[socket.data.personId]?.socketId !== socket.id)
+      const code = socket.data.code,
+        id = socket.data.personId;
+      if (!code || !id) throw new Error('Join a room to continue.');
+
+      const { value, room } = await mutate(code, (room) => {
+        if (
+          socket.data.code !== code ||
+          socket.data.personId !== id ||
+          room.people[id]?.socketId !== socket.id
+        )
           throw new Error('Join a room to continue.');
-        if (!permitted(room, socket.data.personId, need)) throw new Error(deniedMessage(need));
+        if (!permitted(room, id, need)) throw new Error(deniedMessage(need));
         return handler(room);
       });
       if (broadcastState && Object.keys(room.people).length) broadcast(room);
@@ -271,10 +348,18 @@ export async function attachRedisRooms(
       const input = z
         .object({ identity: identitySchema, name: z.string().trim().min(1).max(48) })
         .parse(data);
-      if (socket.data.code) throw new Error('Leave your current room first.');
-      const rateKey = `inflix:create:${socket.handshake.address}`,
-        total = await redis.incr(rateKey);
-      if (total === 1) await redis.expire(rateKey, 60);
+      await ensureAvailable();
+      const rateKey = `inflix:create:${socket.handshake.address}`;
+      const total = Number(await redis.eval(
+        `local count = redis.call('incr', KEYS[1])
+        if count == 1 or redis.call('ttl', KEYS[1]) == -1 then
+          redis.call('expire', KEYS[1], ARGV[1])
+        end
+        return count`,
+        1,
+        rateKey,
+        '60',
+      ));
       if (total > 12) throw new Error('Please wait a minute before creating another room.');
       const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       let room;
@@ -334,8 +419,7 @@ export async function attachRedisRooms(
       const input = z
         .object({ code: codeSchema, identity: identitySchema, call: callSchema })
         .parse(data);
-      if (socket.data.code && socket.data.code !== input.code)
-        throw new Error('Leave your current room first.');
+      await ensureAvailable(input.code);
       const identityStatus = await aiSessions.verifyParticipantIdentity({
         roomCode: input.code,
         participantId: input.identity.id,
@@ -585,11 +669,15 @@ export async function attachRedisRooms(
         },
         { need: 'control', broadcastState: false },
       );
-      io.to(room.code).emit('playback:state', {
+      const confirmed = {
         playback: room.playback,
         currentId: room.currentId,
         serverTime: Date.now(),
-      });
+      };
+
+      io.to(room.code).emit('playback:state', confirmed);
+
+      return confirmed;
     });
     event('playback:sync', async () => {
       const room = await current();

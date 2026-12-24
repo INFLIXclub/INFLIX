@@ -212,3 +212,365 @@ test('Redis rooms stay open while anyone is in them, and while something is play
     await service.dispose();
   }
 });
+
+
+test('Redis rejects a mutation after its room lock ownership is lost', async () => {
+  const http = createServer();
+  const io = new Server(http);
+  const redisUrl = `redis://127.0.0.1:6379/${Math.floor(Math.random() * 1000000)}`;
+  const service = await attachRedisRooms(io, {
+    redisUrl,
+    RedisClass: MockRedis,
+  });
+
+  let host;
+  let originalEval;
+
+  try {
+    await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+
+    host = connect(`http://127.0.0.1:${http.address().port}`, {
+      transports: ['websocket'],
+      forceNew: true,
+      reconnection: false,
+    });
+
+    await next(host, 'connect');
+
+    const created = await emit(host, 'room:create', {
+      identity: identity('Host'),
+      name: 'Lock ownership test',
+    });
+
+    assert.equal(created.ok, true, created.error);
+
+    const code = created.room.code;
+    const roomKey = `inflix:room:${code}`;
+    const lockKey = `inflix:lock:${code}`;
+    const replacementToken = randomUUID();
+
+    originalEval = service.redis.eval.bind(service.redis);
+    let replaced = false;
+
+    service.redis.eval = async (script, ...args) => {
+      if (
+        !replaced &&
+        args[0] === 2 &&
+        args[1] === lockKey &&
+        script.includes("ARGV[2] == '1'")
+      ) {
+        replaced = true;
+
+        await service.redis.set(
+          lockKey,
+          replacementToken,
+          'PX',
+          3000,
+        );
+
+        const newerRoom = JSON.parse(
+          await service.redis.get(roomKey)
+        );
+
+        newerRoom.name = 'Newer authoritative state';
+
+        await service.redis.set(
+          roomKey,
+          JSON.stringify(newerRoom),
+          'EX',
+          21600,
+        );
+      }
+
+      return originalEval(script, ...args);
+    };
+
+    const response = await emit(host, 'chat:send', {
+      text: 'Stale mutation must not persist',
+    });
+
+    assert.equal(replaced, true);
+    assert.equal(response.ok, false);
+    assert.match(response.error, /busy/i);
+
+    const stored = JSON.parse(
+      await service.redis.get(roomKey)
+    );
+
+    assert.equal(stored.name, 'Newer authoritative state');
+
+    assert.equal(
+      stored.messages.some(
+        message => message.text === 'Stale mutation must not persist'
+      ),
+      false,
+    );
+
+    assert.equal(
+      await service.redis.get(lockKey),
+      replacementToken,
+    );
+
+    service.redis.eval = originalEval;
+
+    await service.redis.del(lockKey);
+
+    const recovered = await emit(host, 'chat:send', {
+      text: 'Valid mutation after recovery',
+    });
+
+    assert.equal(recovered.ok, true, recovered.error);
+
+    assert.equal((await emit(host, 'room:close')).ok, true);
+  } finally {
+    if (originalEval) service.redis.eval = originalEval;
+    host?.disconnect();
+    await new Promise(resolve => io.close(resolve));
+    await service.dispose();
+  }
+});
+
+test('Redis room creation rate limiter enforces limits and repairs missing expiration', async () => {
+  const http = createServer();
+  const io = new Server(http);
+  const redisUrl = `redis://127.0.0.1:6379/${Math.floor(Math.random() * 1000000)}`;
+
+  const service = await attachRedisRooms(io, {
+    redisUrl,
+    RedisClass: MockRedis,
+  });
+
+  let host;
+  let rateKey;
+
+  try {
+    await new Promise(resolve =>
+      http.listen(0, '127.0.0.1', resolve)
+    );
+
+    host = connect(`http://127.0.0.1:${http.address().port}`, {
+      transports: ['websocket'],
+      forceNew: true,
+      reconnection: false,
+    });
+
+    await next(host, 'connect');
+
+    const serverSocket = io.sockets.sockets.get(host.id);
+
+    assert.ok(serverSocket);
+
+    rateKey = `inflix:create:${serverSocket.handshake.address}`;
+
+    await service.redis.del(rateKey);
+
+    const hostIdentity = identity('Host');
+
+    const create = () => emit(host, 'room:create', {
+      identity: hostIdentity,
+      name: 'Rate limiter regression',
+    });
+
+    // First creation must establish an expiring counter.
+    const first = await create();
+
+    assert.equal(first.ok, true, first.error);
+    assert.equal(Number(await service.redis.get(rateKey)), 1);
+
+    const initialTtl = await service.redis.ttl(rateKey);
+
+    assert.ok(initialTtl > 0 && initialTtl <= 60);
+
+    assert.equal((await emit(host, 'room:close')).ok, true);
+
+    // The twelfth creation remains permitted.
+    await service.redis.set(rateKey, '11', 'EX', 30);
+
+    const twelfth = await create();
+
+    assert.equal(twelfth.ok, true, twelfth.error);
+    assert.equal(Number(await service.redis.get(rateKey)), 12);
+    assert.ok(await service.redis.ttl(rateKey) <= 30);
+
+    assert.equal((await emit(host, 'room:close')).ok, true);
+
+    // The thirteenth creation must be rejected.
+    const rejected = await create();
+
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.error, /wait a minute/i);
+    assert.equal(Number(await service.redis.get(rateKey)), 13);
+
+    // Repair a legacy counter that has no expiration.
+    await service.redis.set(rateKey, '12');
+
+    assert.equal(await service.redis.ttl(rateKey), -1);
+
+    const repaired = await create();
+
+    assert.equal(repaired.ok, false);
+    assert.match(repaired.error, /wait a minute/i);
+
+    const repairedTtl = await service.redis.ttl(rateKey);
+
+    assert.ok(repairedTtl > 0 && repairedTtl <= 60);
+
+    // Simulate expiration and verify creation recovers.
+    await service.redis.del(rateKey);
+
+    const recovered = await create();
+
+    assert.equal(recovered.ok, true, recovered.error);
+    assert.equal(Number(await service.redis.get(rateKey)), 1);
+
+    assert.equal((await emit(host, 'room:close')).ok, true);
+  } finally {
+    if (rateKey) await service.redis.del(rateKey);
+    host?.disconnect();
+    await new Promise(resolve => io.close(resolve));
+    await service.dispose();
+  }
+});
+
+test('Redis recovers stale membership across independent servers', async () => {
+  const servers = [];
+  const clients = [];
+  const services = [];
+
+  const redisUrl = `redis://127.0.0.1:6379/${Math.floor(Math.random() * 1000000)}`;
+
+  try {
+    for (let i = 0; i < 2; i++) {
+      const http = createServer();
+      const io = new Server(http);
+
+      services.push(await attachRedisRooms(io, {
+        redisUrl,
+        RedisClass: MockRedis,
+      }));
+
+      await new Promise(resolve =>
+        http.listen(0, '127.0.0.1', resolve)
+      );
+
+      servers.push({
+        io,
+        url: `http://127.0.0.1:${http.address().port}`,
+      });
+    }
+
+    const client = async index => {
+      const socket = connect(servers[index].url, {
+        transports: ['websocket'],
+        forceNew: true,
+        reconnection: false,
+      });
+
+      clients.push(socket);
+      await next(socket, 'connect');
+
+      return socket;
+    };
+
+    const host = await client(0);
+    const guest = await client(1);
+
+    const hostIdentity = identity('Host');
+    const guestIdentity = identity('Guest');
+
+    const create = (socket, user) => emit(socket, 'room:create', {
+      identity: user,
+      name: 'Membership recovery',
+    });
+
+    const original = await create(host, hostIdentity);
+
+    assert.equal(original.ok, true, original.error);
+
+    const code = original.room.code;
+
+    const joined = await emit(guest, 'room:join', {
+      code,
+      identity: guestIdentity,
+    });
+
+    assert.equal(joined.ok, true, joined.error);
+
+    // Valid membership must prevent creating another room.
+    const blocked = await create(guest, guestIdentity);
+
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error, /leave your current room/i);
+
+    // Remove a participant connected to another server.
+    const kicked = next(guest, 'room:ended');
+
+    assert.equal((await emit(host, 'room:kick', {
+      id: guestIdentity.id,
+    })).ok, true);
+
+    await kicked;
+
+    const guestRoom = await create(guest, guestIdentity);
+
+    assert.equal(guestRoom.ok, true, guestRoom.error);
+    assert.equal((await emit(guest, 'room:close')).ok, true);
+
+    // Replace the host connection from another server.
+    const replacement = await client(1);
+    const replaced = next(host, 'room:ended');
+
+    const restored = await emit(replacement, 'room:join', {
+      code,
+      identity: hostIdentity,
+    });
+
+    assert.equal(restored.ok, true, restored.error);
+
+    await replaced;
+
+    const oldConnectionRoom = await create(host, hostIdentity);
+
+    assert.equal(
+      oldConnectionRoom.ok,
+      true,
+      oldConnectionRoom.error,
+    );
+
+    assert.equal((await emit(host, 'room:close')).ok, true);
+
+    // Join another room after a previous room was closed.
+    const rejoined = await emit(guest, 'room:join', {
+      code,
+      identity: identity('Returning guest'),
+    });
+
+    assert.equal(rejoined.ok, true, rejoined.error);
+
+    const ended = next(guest, 'room:ended');
+
+    assert.equal(
+      (await emit(replacement, 'room:close')).ok,
+      true,
+    );
+
+    await ended;
+
+    const recovered = await create(guest, guestIdentity);
+
+    assert.equal(recovered.ok, true, recovered.error);
+    assert.equal((await emit(guest, 'room:close')).ok, true);
+  } finally {
+    for (const socket of clients) socket.disconnect();
+
+    await Promise.all(
+      servers.map(({ io }) =>
+        new Promise(resolve => io.close(resolve))
+      )
+    );
+
+    await Promise.all(
+      services.map(service => service.dispose())
+    );
+  }
+});

@@ -406,59 +406,118 @@ export default function App() {
     }
   }, [screen, room]);
   useEffect(() => {
+    let generation = 0;
+    let disposed = false;
+    let restoring = false;
+
     const connect = async () => {
-      setConnected(true);
+      if (disposed || restoring || !socket.connected) return;
+
       const restore =
         activeCode.current || (pathCode() && identityRef.current.name ? pathCode() : '');
-      if (!restore) return;
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const data = await request<{ room: Room }>('room:join', {
-            code: restore,
-            identity: identityRef.current,
-            call: callState,
-          });
-          activeCode.current = restore;
-          setRoom(data.room);
-          setScreen(null);
-          setDialog(null);
-          return;
-        } catch (e) {
-          // Dropped again: the next connect event tries again.
-          if (!socket.connected) return;
-          // A brief hiccup on the room server (such as right after hosting recycles a
-          // connection) shouldn't send anyone back to the lobby, where their seat, and the
-          // host's role, would lapse if they don't rejoin in time.
-          if (attempt < 3 && /busy|took too long|too fast/i.test((e as Error).message)) {
-            await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
-            // Unless they've left or moved on meanwhile.
-            if ((activeCode.current || pathCode()) !== restore) return;
-            continue;
+
+      if (!restore) {
+        setConnected(true);
+        return;
+      }
+
+      restoring = true;
+      setConnected(false);
+
+      const attemptGeneration = ++generation;
+      const connectionId = socket.id;
+
+      const valid = () =>
+        !disposed &&
+        generation === attemptGeneration &&
+        socket.connected &&
+        socket.id === connectionId &&
+        (activeCode.current || pathCode()) === restore;
+
+      try {
+        for (let attempt = 0; valid(); attempt++) {
+          try {
+            const data = await request<{ room: Room }>('room:join', {
+              code: restore,
+              identity: identityRef.current,
+              call: callState,
+            });
+
+            if (!valid()) return;
+
+            activeCode.current = restore;
+            setRoom(data.room);
+            setScreen(null);
+            setDialog(null);
+            setConnected(true);
+            return;
+          } catch (e) {
+            if (!valid()) return;
+
+            const message = (e as Error).message;
+            const temporary =
+              /busy|took too long|too fast|temporarily unavailable|connecting to your room/i.test(message);
+
+            if (temporary) {
+              await new Promise(resolve =>
+                setTimeout(resolve, Math.min(500 * 2 ** Math.min(attempt, 3), 4000))
+              );
+              continue;
+            }
+
+            activeCode.current = '';
+            setRoom(null);
+            setScreen('join');
+            setError(message);
+            setConnected(true);
+            return;
           }
-          activeCode.current = '';
-          setRoom(null);
-          setScreen('join');
-          setError((e as Error).message);
-          return;
         }
+      } finally {
+        if (generation === attemptGeneration) restoring = false;
       }
     };
-    const disconnect = () => setConnected(false);
+
+    const disconnect = () => {
+      generation++;
+      restoring = false;
+      setConnected(false);
+    };
+
+    const recover = () => {
+      if (disposed || document.visibilityState !== 'visible') return;
+      if (!socket.connected && !socket.active) socket.connect();
+    };
+
     // Live updates carry only the latest messages; keep the history received when joining.
-    const state = (value: Room) =>
+    const state = (value: Room) => {
+      if (activeCode.current !== value.code) return;
+
       setRoom((previous) => {
-        if (!previous || previous.code !== value.code) return value;
+        if (
+          activeCode.current !== value.code ||
+          !previous ||
+          previous.code !== value.code
+        ) return previous;
         const known = new Set(value.messages.map((m) => m.id)),
           from = value.messages[0]?.at ?? Infinity;
         const earlier = previous.messages.filter((m) => !known.has(m.id) && m.at <= from);
         return { ...value, messages: [...earlier, ...value.messages] };
       });
+    };
     // Play, pause, and seek arrive on their own, without the rest of the room.
     const played = ({ playback, currentId }: Pick<Room, 'playback' | 'currentId'>) =>
       setRoom((previous) =>
-        previous && previous.currentId === currentId ? { ...previous, playback } : previous,
+        previous &&
+        activeCode.current === previous.code &&
+        previous.currentId === currentId &&
+        playback.updatedAt >= previous.playback.updatedAt
+          ? { ...previous, playback }
+          : previous,
       );
     const ended = ({ message }: { message: string }) => {
+      generation++;
+      restoring = false;
       activeCode.current = '';
       setRoom(null);
       setScreen(null);
@@ -471,8 +530,16 @@ export default function App() {
     socket.on('room:state', state);
     socket.on('playback:state', played);
     socket.on('room:ended', ended);
+    document.addEventListener('visibilitychange', recover);
+    window.addEventListener('pageshow', recover);
+    window.addEventListener('online', recover);
     socket.connect();
     return () => {
+      disposed = true;
+      generation++;
+      document.removeEventListener('visibilitychange', recover);
+      window.removeEventListener('pageshow', recover);
+      window.removeEventListener('online', recover);
       socket.off('connect', connect);
       socket.off('disconnect', disconnect);
       socket.off('room:state', state);
@@ -548,16 +615,17 @@ export default function App() {
     }
   }
   async function leave() {
+    activeCode.current = '';
+    setRoom(null);
+    setScreen(null);
+    history.pushState({}, '', '/');
+
     try {
       await request('room:leave');
     } catch {
       socket.disconnect();
       socket.connect();
     }
-    activeCode.current = '';
-    setRoom(null);
-    setScreen(null);
-    history.pushState({}, '', '/');
   }
 
   async function logoutAccount() {

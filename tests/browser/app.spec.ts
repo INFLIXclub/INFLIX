@@ -159,6 +159,259 @@ test('two independent browsers share chat, media playback, permissions, and rest
   expect(errors).toEqual([]);
   await guestContext.close();
 });
+test('local playback stays responsive during delayed network mutations', async ({
+  page,
+  browser,
+}) => {
+  let delayedCommands = 0;
+  let forwardedCommands = 0;
+
+  await page.routeWebSocket(/socket\.io/, (route) => {
+    const server = route.connectToServer();
+
+    route.onMessage((message) => {
+      if (
+        typeof message === 'string' &&
+        message.includes('"playback:update"')
+      ) {
+        delayedCommands++;
+
+        setTimeout(() => {
+          forwardedCommands++;
+          server.send(message);
+        }, 1200);
+
+        return;
+      }
+
+      server.send(message);
+    });
+  });
+
+  await page.route(
+    'https://media.example.test/flower.mp4',
+    serveMedia,
+  );
+
+  const url = await createRoom(page);
+  const context = await browser.newContext();
+
+  try {
+    const guest = await context.newPage();
+
+    await guest.route(
+      'https://media.example.test/flower.mp4',
+      serveMedia,
+    );
+
+    await joinRoom(guest, url);
+    await addFixture(page);
+    await currentTitle(guest, 'A moment in the garden');
+
+    const hostVideo = page.locator('.player-screen video');
+    const guestVideo = guest.locator('.player-screen video');
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.readyState),
+    ).toBeGreaterThanOrEqual(2);
+
+    await page.getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).last().click();
+
+    await expect.poll(() =>
+      hostVideo.evaluate((v: HTMLVideoElement) => v.paused),
+      { timeout: 800, intervals: [25, 50, 100] },
+    ).toBe(false);
+
+    expect(forwardedCommands).toBe(0);
+
+    await page.getByRole('button', {
+      name: 'Pause for everyone',
+      exact: true,
+    }).click();
+
+    await expect.poll(() =>
+      hostVideo.evaluate((v: HTMLVideoElement) => v.paused),
+      { timeout: 800, intervals: [25, 50, 100] },
+    ).toBe(true);
+
+    await expect.poll(() => delayedCommands).toBe(2);
+    await expect.poll(() => forwardedCommands).toBe(2);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.paused),
+    ).toBe(true);
+
+    // Wait for another authoritative synchronization cycle.
+    await page.waitForTimeout(4500);
+
+    expect(await hostVideo.evaluate(
+      (v: HTMLVideoElement) => v.paused,
+    )).toBe(true);
+
+    expect(await guestVideo.evaluate(
+      (v: HTMLVideoElement) => v.paused,
+    )).toBe(true);
+  } finally {
+    await context.close();
+  }
+});
+
+test('playback recovers after a lost mutation acknowledgment', async ({
+  page,
+  browser,
+}) => {
+  let mutationCount = 0;
+  let droppedAcks = 0;
+  let syncRequests = 0;
+  let droppedAckId: string | undefined;
+
+  await page.routeWebSocket(/socket\.io/, (route) => {
+    const server = route.connectToServer();
+
+    route.onMessage((message) => {
+      if (typeof message === 'string') {
+        const mutation = /^42(\d+)\["playback:update"/.exec(message);
+
+        if (mutation) {
+          mutationCount++;
+
+          if (mutationCount === 1) {
+            droppedAckId = mutation[1];
+          }
+        }
+
+        if (/^42\d+\["playback:sync"/.test(message)) {
+          syncRequests++;
+        }
+      }
+
+      server.send(message);
+    });
+
+    server.onMessage((message) => {
+      if (typeof message === 'string') {
+        const ack = /^43(\d+)\[/.exec(message);
+
+        if (ack && ack[1] === droppedAckId) {
+          droppedAcks++;
+          return;
+        }
+      }
+
+      route.send(message);
+    });
+  });
+
+  await page.route(
+    'https://media.example.test/flower.mp4',
+    serveMedia,
+  );
+
+  const url = await createRoom(page);
+  const context = await browser.newContext();
+
+  try {
+    const guest = await context.newPage();
+
+    await guest.route(
+      'https://media.example.test/flower.mp4',
+      serveMedia,
+    );
+
+    await joinRoom(guest, url);
+    await addFixture(page);
+    await currentTitle(guest, 'A moment in the garden');
+
+    const hostVideo = page.locator('.player-screen video');
+    const guestVideo = guest.locator('.player-screen video');
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.readyState),
+    ).toBeGreaterThanOrEqual(2);
+
+    await page.getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).last().click();
+
+    await expect.poll(() => droppedAcks).toBe(1);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.paused),
+    ).toBe(false);
+
+    // Queue a pause while the first acknowledgment is missing.
+    await page.getByRole('button', {
+      name: 'Pause for everyone',
+      exact: true,
+    }).click();
+
+    await expect.poll(() =>
+      hostVideo.evaluate((v: HTMLVideoElement) => v.paused),
+      { timeout: 800, intervals: [25, 50, 100] },
+    ).toBe(true);
+
+    expect(mutationCount).toBe(1);
+
+    const previousSyncRequests = syncRequests;
+
+    // The first request must time out and recover before
+    // the queued pause is sent.
+    await expect.poll(() => mutationCount, {
+      timeout: 15000,
+    }).toBe(2);
+
+    expect(syncRequests).toBeGreaterThan(previousSyncRequests);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.paused),
+    ).toBe(true);
+
+    // Wake the auto-hidden controls through normal pointer movement.
+    await page.locator('.player-screen').hover({
+      position: { x: 20, y: 20 },
+    });
+
+    await expect(page.locator('.player-shell'))
+      .not.toHaveClass(/controls-hidden/);
+
+    // Verify that the queue remains usable after recovery.
+    await page.locator('.player-controls').getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).click();
+
+    await expect.poll(() => mutationCount).toBe(3);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.paused),
+    ).toBe(false);
+
+    await page.getByRole('button', {
+      name: 'Pause for everyone',
+      exact: true,
+    }).click();
+
+    await expect.poll(() => mutationCount).toBe(4);
+
+    await expect.poll(() =>
+      guestVideo.evaluate((v: HTMLVideoElement) => v.paused),
+    ).toBe(true);
+
+    expect(await hostVideo.evaluate(
+      (v: HTMLVideoElement) => v.paused,
+    )).toBe(true);
+
+    expect(droppedAcks).toBe(1);
+    expect(mutationCount).toBe(4);
+  } finally {
+    await context.close();
+  }
+});
+
 test('voice and video connect with simulated devices, and the call can be left independently', async ({
   page,
   browser,
@@ -636,6 +889,199 @@ test('cancelling screen capture shows an informational notice', async ({ page })
   await expect(page.locator('.toast')).toContainText('cancelled');
   await expect(page.locator('.toast .toast-info')).toBeVisible();
   await expect(page.locator('.toast .lucide-check')).toHaveCount(0);
+});
+
+
+
+test('leaving during restoration does not reopen the room', async ({ page, browser }) => {
+  let disconnect: (() => Promise<void>) | undefined;
+  let holdRestore = false;
+  let heldAck: (() => void) | undefined;
+  let replayState: (() => void) | undefined;
+
+  await page.routeWebSocket(/socket\.io/, route => {
+    const server = route.connectToServer();
+    let joinAck: string | undefined;
+
+    disconnect = () => route.close();
+
+    route.onMessage(message => {
+      if (holdRestore && typeof message === 'string') {
+        const join = /^42(\d+)\["room:join"/.exec(message);
+        if (join) joinAck = join[1];
+      }
+
+      server.send(message);
+    });
+
+    server.onMessage(message => {
+      if (holdRestore && typeof message === 'string') {
+        if (message.startsWith('42["room:state",')) {
+          replayState = () => route.send(message);
+        }
+
+        const ack = /^43(\d+)\[/.exec(message);
+
+        if (ack && joinAck && ack[1] === joinAck) {
+          heldAck = () => route.send(message);
+          return;
+        }
+      }
+
+      route.send(message);
+    });
+  });
+
+  const url = await createRoom(page);
+  const guest = await browser.newPage();
+
+  try {
+    await joinRoom(guest, url);
+
+    holdRestore = true;
+    await disconnect?.();
+
+    await expect.poll(() => Boolean(heldAck)).toBe(true);
+    await expect.poll(() => Boolean(replayState)).toBe(true);
+    await expect(page.locator('.connection-banner')).toBeVisible();
+
+    await page.locator('.room-account-button').click();
+
+    await page.locator('.room-guest-options')
+      .getByText('Leave room', { exact: true }).click();
+
+    await page.getByRole('dialog')
+      .getByRole('button', { name: 'Leave room', exact: true })
+      .click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('.inflix-ai')).toHaveCount(0);
+
+    holdRestore = false;
+    heldAck?.();
+    replayState?.();
+
+    await page.waitForTimeout(1500);
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('.inflix-ai')).toHaveCount(0);
+    await expect(page.locator('.connection-banner')).toHaveCount(0);
+
+    await expect(page.getByRole('main').getByRole('button', {
+      name: 'Create a room',
+      exact: true,
+    })).toBeVisible();
+  } finally {
+    await guest.close();
+  }
+});
+
+test('room stays mounted during delayed membership restoration', async ({ page, browser }) => {
+  let disconnect: (() => Promise<void>) | undefined;
+  let delayRestore = false;
+  let restorationHeld = false;
+  let releaseRestore: (() => void) | undefined;
+  let syncBeforeRestore = 0;
+
+  await page.routeWebSocket(/socket\.io/, route => {
+    const server = route.connectToServer();
+    let joinAck: string | undefined;
+
+    disconnect = () => route.close();
+
+    route.onMessage(message => {
+      if (typeof message === 'string' && delayRestore) {
+        const join = /^42(\d+)\["room:join"/.exec(message);
+        if (join) joinAck = join[1];
+
+        if (/^42\d+\["playback:sync"/.test(message))
+          syncBeforeRestore++;
+      }
+
+      server.send(message);
+    });
+
+    server.onMessage(message => {
+      if (typeof message === 'string' && delayRestore) {
+        const ack = /^43(\d+)\[/.exec(message);
+
+        if (ack && joinAck && ack[1] === joinAck) {
+          restorationHeld = true;
+
+          releaseRestore = () => {
+            delayRestore = false;
+            serverMessageRelease();
+          };
+
+          const serverMessageRelease = () => route.send(message);
+          return;
+        }
+      }
+
+      route.send(message);
+    });
+  });
+
+  const url = await createRoom(page);
+  const guest = await browser.newPage();
+
+  try {
+    await joinRoom(guest, url);
+
+    await page.route('https://media.example.test/**', serveMedia);
+    await guest.route('https://media.example.test/**', serveMedia);
+    await addFixture(page);
+    await currentTitle(guest, 'A moment in the garden');
+
+    const video = page.locator('.player-screen video');
+
+    await video.evaluate(el => {
+      el.setAttribute('data-recovery-test', 'original');
+    });
+
+    delayRestore = true;
+    await disconnect?.();
+
+    await expect.poll(() => restorationHeld).toBe(true);
+
+    await expect(page.locator('.connection-banner')).toBeVisible();
+    await expect(page).toHaveURL(url);
+    await expect(video).toHaveAttribute('data-recovery-test', 'original');
+
+    await page.waitForTimeout(3000);
+
+    await expect(page.locator('.connection-banner')).toBeVisible();
+    await expect(video).toHaveAttribute('data-recovery-test', 'original');
+    expect(syncBeforeRestore).toBe(0);
+
+    releaseRestore?.();
+
+    await expect(page.locator('.connection-banner')).toHaveCount(0);
+    await expect(page).toHaveURL(url);
+    await expect(video).toHaveAttribute('data-recovery-test', 'original');
+
+    await expect(page.getByRole('button', {
+      name: 'Room settings',
+    })).toBeVisible();
+
+    await page.locator('.player-screen').hover({
+      position: { x: 20, y: 20 },
+    });
+
+    await page.locator('.player-controls').getByRole('button', {
+      name: 'Play for everyone',
+      exact: true,
+    }).click();
+
+    await expect.poll(() =>
+      guest.locator('.player-screen video').evaluate(
+        (el: HTMLVideoElement) => el.paused,
+      ),
+    ).toBe(false);
+  } finally {
+    releaseRestore?.();
+    await guest.close();
+  }
 });
 
 test('mobile participant actions float over the list and reconnect stays compact', async ({ page, browser }) => {

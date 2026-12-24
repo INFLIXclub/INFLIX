@@ -112,10 +112,45 @@ export function createAiSessionStore(redis, {
       expiresAt: now + effectiveTtl * 1000,
       version: 0,
     };
-    await redis.sadd(indexKey(roomCode), key);
-    await redis.expire(indexKey(roomCode), effectiveTtl);
-    const created = await redis.set(key, JSON.stringify(session), 'EX', effectiveTtl, 'NX');
-    if (created === 'OK') return { ...session, messages: [] };
+    // Create and index the session atomically.
+    const created = await redis.eval(
+      `local ttl = tonumber(ARGV[2])
+
+      if ARGV[3] == '1' then
+        local remaining = redis.call('ttl', KEYS[3])
+        if remaining < 1 then
+          return -1
+        end
+        ttl = remaining
+      end
+
+      local created = redis.call(
+        'set', KEYS[1], ARGV[1], 'EX', ttl, 'NX'
+      )
+
+      redis.call('sadd', KEYS[2], KEYS[1])
+      redis.call('expire', KEYS[2], ttl)
+
+      if created then return ttl end
+      return 0`,
+      3,
+      key,
+      indexKey(roomCode),
+      `inflix:room:${roomCode}`,
+      JSON.stringify(session),
+      String(effectiveTtl),
+      getRoomTtlSeconds ? '1' : '0',
+    );
+
+    if (Number(created) === -1) {
+      const error = new Error('The INFLIX room has expired.');
+      error.status = 410;
+      throw error;
+    }
+
+    if (Number(created) > 0) {
+      return { ...session, messages: [] };
+    }
     const existing = await readSessionByKey(key);
     if (existing) return existing;
     return getOrCreateSession({ roomCode, mode, participantId });
@@ -136,19 +171,55 @@ export function createAiSessionStore(redis, {
       const initialVersion = existingParticipant
         ? 0
         : ((await getSession({ roomCode, mode: 'shared' }))?.version || 0);
-      const visibility = visibilityKey(roomCode);
-      await redis.hsetnx(visibility, participantId, String(initialVersion));
-      if (tokenHash) {
-        const identities = identityKey(roomCode);
-        const existingHash = await redis.hget(identities, participantId);
-        if (existingHash && !safeHashEqual(existingHash, tokenHash)) throw new Error('This room identity is already registered to another session.');
-        await redis.hsetnx(identities, participantId, tokenHash);
+      const [ttl, existingHash] = await Promise.all([
+        getEffectiveTtl(roomCode),
+        tokenHash
+          ? redis.hget(identityKey(roomCode), participantId)
+          : Promise.resolve(null),
+      ]);
+
+      if (
+        tokenHash &&
+        existingHash !== null &&
+        !safeHashEqual(existingHash, tokenHash)
+      ) {
+        throw new Error('This room identity is already registered to another session.');
       }
-      const ttl = await getEffectiveTtl(roomCode);
-      await redis.expire(visibility, ttl);
-      await redis.expire(identityKey(roomCode), ttl);
-      const value = await redis.hget(visibility, participantId);
-      return Number.parseInt(value || '0', 10) || 0;
+
+      // Verify the identity has not changed since constant-time validation.
+      const result = await redis.eval(
+        `if ARGV[3] ~= '' then
+          local existing = redis.call('hget', KEYS[2], ARGV[1])
+          if (existing or '') ~= ARGV[5] then
+            return {0, ''}
+          end
+        end
+
+        redis.call('hsetnx', KEYS[1], ARGV[1], ARGV[2])
+
+        if ARGV[3] ~= '' then
+          redis.call('hsetnx', KEYS[2], ARGV[1], ARGV[3])
+        end
+
+        redis.call('expire', KEYS[1], ARGV[4])
+        redis.call('expire', KEYS[2], ARGV[4])
+
+        return {1, redis.call('hget', KEYS[1], ARGV[1]) or '0'}`,
+        2,
+        visibilityKey(roomCode),
+        identityKey(roomCode),
+        participantId,
+        String(initialVersion),
+        tokenHash || '',
+        String(ttl),
+        existingHash || '',
+      );
+
+      if (Number(result[0]) !== 1) {
+        throw new Error('This room identity is already registered to another session.');
+      }
+
+      return Number.parseInt(result[1] || '0', 10) || 0;
     };
     return lockHeld ? register() : withRoomLock(roomCode, register);
   }
@@ -164,28 +235,51 @@ export function createAiSessionStore(redis, {
     return value == null ? null : (Number.parseInt(value, 10) || 0);
   }
 
-  async function touchRoom(roomCode, nextTtlSeconds) {
+  async function touchRoom(roomCode, nextTtlSeconds, ownership = null) {
     validateRoomCode(roomCode);
     if (!Number.isInteger(nextTtlSeconds) || nextTtlSeconds < 1) return;
 
     const index = indexKey(roomCode);
-    const keys = await redis.smembers(index);
-    const pipeline = redis.pipeline();
+    const sessions = await redis.smembers(index);
 
-    for (const key of keys) {
-      pipeline.expire(key, nextTtlSeconds);
-      pipeline.expire(messageListKey(key), nextTtlSeconds);
-    }
+    const keys = [
+      index,
+      visibilityKey(roomCode),
+      identityKey(roomCode),
+      ...sessions.flatMap(key => [key, messageListKey(key)]),
+    ];
 
-    pipeline.expire(index, nextTtlSeconds);
-    pipeline.expire(visibilityKey(roomCode), nextTtlSeconds);
-    pipeline.expire(identityKey(roomCode), nextTtlSeconds);
+    const lock = `inflix:lock:${roomCode}`;
+    const room = `inflix:room:${roomCode}`;
 
-    const results = await pipeline.exec();
+    return redis.eval(
+      `local ttl = tonumber(ARGV[1])
 
-    for (const [error] of results) {
-      if (error) throw error;
-    }
+      if ARGV[2] ~= '' then
+        if redis.call('get', KEYS[1]) ~= ARGV[2] then
+          return 0
+        end
+
+        local remaining = redis.call('ttl', KEYS[2])
+        if remaining < 1 then
+          return 0
+        end
+
+        ttl = math.min(ttl, remaining)
+      end
+
+      for i = 3, #KEYS do
+        redis.call('expire', KEYS[i], ttl)
+      end
+
+      return 1`,
+      keys.length + 2,
+      lock,
+      room,
+      ...keys,
+      String(nextTtlSeconds),
+      ownership?.token || '',
+    );
   }
 
   function validateMessage(input) {
