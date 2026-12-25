@@ -18,10 +18,7 @@
     }
   },
   "crons": [
-    {
-      "path": "/api/cleanup-uploads",
-      "schedule": "0 3 * * *"
-    },
+    { "path": "/api/world", "schedule": "15 3 * * *" },
     {
       "path": "/api/cleanup-ai",
       "schedule": "0 3 * * *"

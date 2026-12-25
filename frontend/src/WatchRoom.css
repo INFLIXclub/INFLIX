@@ -3964,3 +3964,59 @@ html body .account-dialog input:-webkit-autofill:focus {
   font-size: 13px;
   white-space: normal;
 }
+
+.inflix-settings {
+  width: min(480px, calc(100vw - 32px));
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(22px, 5vw, 32px);
+  color: #f6f6f7;
+  background: linear-gradient(145deg, #191a1e, #0d0e11);
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 20px 70px #0007;
+}
+.inflix-settings::backdrop {
+  background: #000b;
+  backdrop-filter: blur(10px);
+}
+.inflix-settings h2 {
+  margin: 0 0 22px;
+  font-size: 26px;
+  letter-spacing: -.045em;
+}
+.inflix-settings .account-menu-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  margin: 0 0 24px;
+  overflow-wrap: anywhere;
+}
+.inflix-settings .account-menu-profile :is(span, img) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #282930;
+}
+.inflix-settings-actions {
+  display: grid;
+  gap: 10px;
+}
+.inflix-settings-actions button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #ffffff0a;
+  color: inherit;
+  border: 0;
+  border-radius: 99px;
+  padding: 15px 19px;
+  font-size: 14px;
+}
+.inflix-settings-actions button:last-child { color: #ff647b; }
+.inflix-settings-actions button:hover { background: #ffffff12; }

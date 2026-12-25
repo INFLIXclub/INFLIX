@@ -1,3 +1,4 @@
+import { useRoomBack } from './useRoomBack';
 import ReactionLayer from './ReactionBurst';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -611,15 +612,19 @@ export default function Player({
       if (document.visibilityState !== 'visible') return;
       shownAt.current = Date.now();
       const engine = engineRef.current;
-      if (engine?.resumeAfterVisibilityChange && state.current.playing) {
+      if (engine?.resumeAfterVisibilityChange && state.current.playing && !blockedRef.current) {
+        lastSeek.current = 0;
+        engine.resumeAfterVisibilityChange();
         resumeTimer = window.setTimeout(() => {
           if (engineRef.current === engine && state.current.playing && !blockedRef.current &&
               document.visibilityState === 'visible') engine.resumeAfterVisibilityChange?.();
-        }, 1600);
+        }, 700);
       }
       apply();
       void sync();
     };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) shown(); };
+    window.addEventListener('pageshow', restored);
     document.addEventListener('visibilitychange', shown);
     const timer = setInterval(sync, 4000);
     const driftTimer = setInterval(() => {
@@ -638,6 +643,7 @@ export default function Player({
     }, 150);
     return () => {
       window.clearTimeout(resumeTimer);
+      window.removeEventListener('pageshow', restored);
       document.removeEventListener('visibilitychange', shown);
       socket.off('playback:state', receive);
       clearInterval(timer);
@@ -1310,6 +1316,10 @@ export default function Player({
   }
 
 
+  useRoomBack('player', aiOpen || isFullscreen, () => {
+    if (aiOpen) closeAI();
+    else void fullscreen();
+  });
   const closeAI = () => {
     setAiOpen(false);
     setAiImage(null);

@@ -1,3 +1,4 @@
+import { handleRoomBack, useRoomBack } from './useRoomBack';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, LoaderCircle, Users } from 'lucide-react';
 import { Modal } from './components';
@@ -358,7 +359,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState<{ message: string; success: boolean } | null>(null);
-  const [askLeave, setAskLeave] = useState(0);
+  useRoomBack('app', !!authMode || !!dialog, () => {
+    if (authMode) closeAuth();
+    else setDialog(null);
+  });
   const myPhoto = room?.participants.find((person) => person.id === identity.id)?.avatarUrl ?? null;
   const accountPhoto = authUser?.avatarUrl || null;
   useEffect(() => {
@@ -484,9 +488,31 @@ export default function App() {
       setConnected(false);
     };
 
+    let probe = 0;
     const recover = () => {
-      if (disposed || document.visibilityState !== 'visible') return;
-      if (!socket.connected && !socket.active) socket.connect();
+      const ticket = ++probe;
+      if (disposed || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      // A scheduled reconnect may still be backing off after the phone wakes.
+      if (!socket.connected) {
+        socket.connect();
+        return;
+      }
+      const roomCode = activeCode.current;
+      if (!roomCode) return;
+      const id = socket.id;
+      // A suspended transport can appear connected until the next heartbeat.
+      // Never reset a newer connection or one that received traffic in the meantime.
+      const transport = socket.io.engine;
+      let responsive = false;
+      const received = () => { responsive = true; };
+      transport.once('packet', received);
+      socket.timeout(1800).emit('clock:ping', {}, (error: Error | null) => {
+        transport.off('packet', received);
+        if (!error || responsive || disposed || ticket !== probe || socket.id !== id ||
+            !socket.connected || activeCode.current !== roomCode ||
+            document.visibilityState !== 'visible' || !navigator.onLine) return;
+        socket.disconnect().connect();
+      });
     };
 
     // Live updates carry only the latest messages; keep the history received when joining.
@@ -565,10 +591,10 @@ export default function App() {
   }, [room?.name, !!room, screen]);
   useEffect(() => {
     const pop = () => {
-      // Back never drops anyone out of a room (stopping the movie and the call): stay, and ask.
+      // Back never drops anyone out of a room (stopping the movie and the call): dismiss the top layer first.
       if (activeCode.current) {
         history.pushState({ guard: true }, '', `/room/${activeCode.current}`);
-        setAskLeave((n) => n + 1);
+        handleRoomBack();
         return;
       }
       const next = readRoute();
@@ -718,7 +744,6 @@ export default function App() {
             room={room}
             identity={identity}
             connected={connected}
-            askLeave={askLeave}
             onShare={() => setDialog('share')}
             onLeave={leave}
             notify={notify}

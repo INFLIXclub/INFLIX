@@ -1,3 +1,4 @@
+import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
 import { rumbleHandler } from './rumble.js';
 import { createServer } from 'node:http';
@@ -127,6 +128,8 @@ app.use((_req, res, next) => {
 });
 
 // Authentication API
+app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
+scheduleWorldCleanup();
 app.all('/api/auth/:action', express.json({ limit: '16kb' }), authHandler);
 
 // Feedback API

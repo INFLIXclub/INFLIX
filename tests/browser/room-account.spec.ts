@@ -21,7 +21,7 @@ async function checkMenuPosition(page: Page) {
 test('room account hover offers signup through sign in and returns to the same room', async ({ page }) => {
   const url = await createRoom(page);
   await page.getByRole('button', { name: 'Account menu' }).hover();
-  await expect(page.locator('.room-guest-options button')).toHaveText(['Sign in', 'Leave room']);
+  await expect(page.locator('.room-guest-options button')).toHaveText(['Sign in', 'Install INFLIX', 'Leave room']);
   await checkMenuPosition(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
@@ -41,9 +41,13 @@ for (const mobile of [false, true]) {
     await expect(page.locator('.room-header .leave-button')).toHaveCount(0);
     await page.getByRole('button', { name: 'Account menu' }).click();
     await checkMenuPosition(page);
-    const logout = page.getByRole('menuitem', { name: 'Log out' });
-    await logout.hover();
-    await expect(logout).toHaveCSS('border-radius', '999px');
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByRole('button', { name: 'Change name' })).toBeVisible();
+    await page.screenshot({path:test.info().outputPath('settings.png')});
+    await settings.getByRole('button', { name: 'Log out' }).click();
+    await page.getByRole('button', { name: 'Stay a little longer' }).click();
+    await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: 'Leave room' }).click();
     await page.getByRole('button', { name: 'Stay a little longer' }).click();
     await expect(page).toHaveURL(url);
@@ -140,10 +144,11 @@ test('signed-in names prefill both entry forms and a rename reaches the other vi
       json: { user: { displayName: route.request().postDataJSON().name } },
     }));
     await page.getByRole('button', { name: 'Account menu' }).click();
-    await expect(page.locator('.account-menu-profile')).not.toContainText('@');
+    await expect(page.locator('.account-menu .account-menu-profile')).not.toContainText('@');
     await expect(page.locator('.account-menu-divider')).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Leave room' })).toHaveCSS('color', 'rgb(255, 100, 123)');
-    await page.getByRole('menuitem', { name: 'Change name' }).click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Change name' }).click();
     await page.getByPlaceholder('Your name').fill('Alex Jay');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(viewer.locator('.participant-row').filter({ hasText: 'Alex Jay' })).toBeVisible();

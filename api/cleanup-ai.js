@@ -1,4 +1,5 @@
 import { del, list } from '@vercel/blob';
+import { sweepOldUploads } from '../backend/src/uploads.js';
 import { getServerlessAiContext } from '../backend/src/ai/serverless.js';
 
 const ROOM_CODE_PATTERN = /^[A-Z2-9]{6}$/;
@@ -43,34 +44,60 @@ async function sweepStore({ redis, token }) {
   return { scanned, removed };
 }
 
-export default async function handler(request, response) {
-  // Fail closed: never expose a destructive cleanup endpoint without a secret.
-  if (!process.env.CRON_SECRET) {
-    return response.status(503).json({ error: 'Cleanup authentication is not configured.' });
+async function cleanupAi() {
+  const { redis } = await getServerlessAiContext();
+  const tokens = [...new Set([
+    process.env.AI_BLOB_READ_WRITE_TOKEN,
+    process.env.BLOB_READ_WRITE_TOKEN,
+  ].filter(Boolean))];
+
+  if (!tokens.length) {
+    throw new Error('AI image storage is not configured.');
   }
+
+  const totals = { scanned: 0, removed: 0 };
+  for (const token of tokens) {
+    const result = await sweepStore({ redis, token });
+    totals.scanned += result.scanned;
+    totals.removed += result.removed;
+  }
+  return totals;
+}
+
+export default async function handler(request, response) {
+  if (!process.env.CRON_SECRET) {
+    return response.status(503).json({
+      error: 'Cleanup authentication is not configured.',
+    });
+  }
+
   if (request.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     return response.status(401).json({ error: 'Unauthorized.' });
   }
 
-  try {
-    const { redis } = await getServerlessAiContext();
-    const tokens = [...new Set([
-      process.env.AI_BLOB_READ_WRITE_TOKEN,
-      process.env.BLOB_READ_WRITE_TOKEN,
-    ].filter(Boolean))];
-    if (!tokens.length) {
-      return response.status(503).json({ error: 'AI image storage is not configured.' });
-    }
+  const [ai, uploads] = await Promise.allSettled([
+    cleanupAi(),
+    Promise.resolve().then(() => sweepOldUploads()),
+  ]);
 
-    const totals = { scanned: 0, removed: 0 };
-    for (const token of tokens) {
-      const result = await sweepStore({ redis, token });
-      totals.scanned += result.scanned;
-      totals.removed += result.removed;
-    }
-    return response.json(totals);
-  } catch (error) {
-    console.error('AI image cleanup failed:', error);
-    return response.status(500).json({ error: 'AI image cleanup failed.' });
+  if (ai.status === 'rejected') {
+    console.error('AI image cleanup failed:', ai.reason);
   }
+
+  if (uploads.status === 'rejected') {
+    console.error('Upload sweep failed:', uploads.reason);
+  }
+
+  const ok = ai.status === 'fulfilled' &&
+    uploads.status === 'fulfilled';
+
+  return response.status(ok ? 200 : 500).json({
+    ok,
+    ai: ai.status === 'fulfilled'
+      ? ai.value
+      : { error: 'AI image cleanup failed.' },
+    uploads: uploads.status === 'fulfilled'
+      ? { removed: uploads.value }
+      : { error: 'Upload sweep failed.' },
+  });
 }

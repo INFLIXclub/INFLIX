@@ -1,3 +1,4 @@
+import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
@@ -196,6 +197,8 @@ async function start() {
     next();
   };
 
+  app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
+  scheduleWorldCleanup();
   app.all(
     '/api/auth/:action',
     express.json({ limit: '16kb' }),

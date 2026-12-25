@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { createPortal } from 'react-dom';
@@ -792,7 +792,7 @@ function IzoConversation({
     return () => media.removeEventListener?.('change', update);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!mounted || !isMobile || phase === 'closing') return;
 
 const updateBounds = () => {
@@ -858,33 +858,21 @@ const updateBounds = () => {
   };
   }, [mounted, isMobile, phase]);
 
+  // Start the reveal only after the portal has committed its collapsed style.
+  useLayoutEffect(() => {
+    if (!open || covered || !mounted) return;
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    surface.getBoundingClientRect();
+    const frame = requestAnimationFrame(() => setPhase('open'));
+    return () => cancelAnimationFrame(frame);
+  }, [open, mounted, covered, isMobile]);
+
   useEffect(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (open) {
-      if (surfaceRef.current) {
-        setPhase('open');
-        return;
-      }
       setMounted(true);
-      setPhase('closed');
-      let firstFrame = 0;
-      let secondFrame = 0;
-      firstFrame = requestAnimationFrame(() => {
-        secondFrame = requestAnimationFrame(() => {
-          const surface = surfaceRef.current;
-          if (surface && isMobile && origin) {
-            const rect = surface.getBoundingClientRect();
-            surface.style.setProperty('--inflix-ai-origin-x', `${origin.x - rect.left}px`);
-            surface.style.setProperty('--inflix-ai-origin-y', `${origin.y - rect.top}px`);
-          }
-          surface?.getBoundingClientRect();
-          setPhase('open');
-        });
-      });
-      return () => {
-        cancelAnimationFrame(firstFrame);
-        cancelAnimationFrame(secondFrame);
-      };
+      return;
     }
     if (mounted) {
       setPhase('closing');
@@ -1203,7 +1191,7 @@ const switchAiMode = () => {
   };
 
   const finishClose = (event: TransitionEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget || phase !== 'closing') return;
+    if (open || event.target !== event.currentTarget || phase !== 'closing') return;
     if (event.propertyName !== 'clip-path' && event.propertyName !== '-webkit-clip-path') return;
     if (closeTimer.current) {
       clearTimeout(closeTimer.current);

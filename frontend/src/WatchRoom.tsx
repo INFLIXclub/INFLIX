@@ -1,6 +1,8 @@
+import { useRoomBack } from './useRoomBack';
 import "./WatchRoom.css";
+import WorldPanel from './world/WorldEntry';
 import WorldButton from './world/WorldButton';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -128,8 +130,6 @@ function QueueFrame({ url }: { url: string }) {
   return src ? <canvas key={src} ref={canvas} width={168} height={94} aria-hidden="true" /> : null;
 }
 
-const WorldPanel = lazy(() => import('./world/WorldPanel'));
-
 type AccountUser = {
   id: string;
   email: string;
@@ -141,7 +141,6 @@ export default function WatchRoom({
   room,
   identity,
   connected,
-  askLeave,
   authUser,
   onAuth,
   authOpen,
@@ -154,7 +153,6 @@ export default function WatchRoom({
   room: Room;
   identity: Identity;
   connected: boolean;
-  askLeave: number;
   onShare: () => void;
   onLeave: () => Promise<void>;
   notify: (message: string, kind?: 'success') => void;
@@ -169,19 +167,24 @@ export default function WatchRoom({
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
   const [panel, setPanel] = useState<PanelId | null>(null);
 
-  const [worldOpen, setWorldOpen] = useState(false);
+  const [worldPhase, setWorldPhase] = useState<'closed' | 'open' | 'closing'>('closed');
+  const worldOpen = worldPhase === 'open';
+  const worldVisible = worldPhase !== 'closed';
+  const finishWorldExit = useCallback(() => {
+    setWorldPhase(phase => phase === 'closing' ? 'closed' : phase);
+  }, []);
   const worldButton = useRef<HTMLButtonElement>(null);
 
   function toggleWorld() {
     if (!worldOpen && matchMedia('(max-width: 640px)').matches) setPanel(null);
-    setWorldOpen(!worldOpen);
+    setWorldPhase(worldOpen ? 'closing' : 'open');
   }
 
   // The phone drawer and World both need the full space beneath the header.
   useEffect(() => {
     if (!panel || !worldOpen) return;
     const phone = matchMedia('(max-width: 640px)');
-    const reconcile = () => { if (phone.matches) setWorldOpen(false); };
+    const reconcile = () => { if (phone.matches) setWorldPhase('closing'); };
     reconcile();
     phone.addEventListener('change', reconcile);
     return () => phone.removeEventListener('change', reconcile);
@@ -365,6 +368,7 @@ export default function WatchRoom({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountSettings = useRef<HTMLDialogElement>(null);
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -530,10 +534,6 @@ export default function WatchRoom({
   useEffect(() => {
     if (call.inCall) setNotices((shown) => shown.filter((n) => n.kind !== 'call' || !n.action));
   }, [call.inCall]);
-  // Back was pressed: ask before leaving (the movie and the call keep going meanwhile).
-  useEffect(() => {
-    if (askLeave) setModal('leave');
-  }, [askLeave]);
   useWakeLock(!!screen.owner || (!!room.currentId && room.playback.playing) || call.inCall);
   const closeModal = useCallback(() => {
     setModal(null);
@@ -940,6 +940,28 @@ async function handleAccountLogout() {
     deliverOutgoing(item.message, item.roomCode);
   }
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  useRoomBack('account', nameDialogOpen || logoutConfirmOpen, () => {
+    if (logoutConfirmOpen) setLogoutConfirmOpen(false);
+    else setNameDialogOpen(false);
+  });
+  useRoomBack('dialog', !!modal, closeModal);
+  useRoomBack('menu', accountMenuOpen || !!menuPos || picker !== 'closed', () => {
+    if (accountMenuOpen) closeAccountMenu();
+    else if (menuPos) closeMenu();
+    else setPicker('closed');
+  });
+  useRoomBack('room', true, () => {
+    const menu = document.querySelector('.person-menu[open]');
+    if (menu) return menu.removeAttribute('open');
+    if (focusedId && panel === 'video') return setFocusedId(null);
+    if (panel) return setPanel(null);
+    if (worldVisible) {
+      setWorldPhase('closing');
+      worldButton.current?.focus();
+      return;
+    }
+    setModal('leave');
+  });
   const videoGrid = useRef<HTMLDivElement>(null);
   const reactionButton = (emoji: string) => (
     <button key={emoji} type="button" aria-label={`React ${emoji}`} onClick={() => {
@@ -1236,30 +1258,15 @@ async function handleAccountLogout() {
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
-                      setNameDraft(authUser.displayName || '');
-                      setAccountError('');
-                      setNameDialogOpen(true);
-                      closeAccountMenu();
-                    }}
-                  >
-                    <User size={16} />
-                    Change name
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="account-menu-logout"
-                    disabled={accountBusy}
+                    aria-haspopup="dialog"
                     onClick={() => {
                       closeAccountMenu();
-                      setAccountError('');
-                      setLogoutConfirmOpen(true);
+                      accountButtonRef.current?.focus();
+                      accountSettings.current?.showModal();
                     }}
                   >
-                    <LogOut size={16} />
-                    Log out
+                    <Settings size={16} />
+                    Settings
                   </button>
 
                   <InstallPill placement="menu" />
@@ -1278,6 +1285,50 @@ async function handleAccountLogout() {
           )}
         </div>
       </header>
+      {authUser && createPortal(
+        <dialog
+          ref={accountSettings}
+          className="inflix-settings"
+          aria-labelledby="inflix-settings-title"
+          onClick={event => {
+            if (event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right ||
+                event.clientY < rect.top || event.clientY > rect.bottom) event.currentTarget.close();
+          }}
+        >
+          <button className="account-dialog-close" aria-label="Close settings" onClick={() => accountSettings.current?.close()}>
+            <X size={18} />
+          </button>
+          <h2 id="inflix-settings-title">Settings</h2>
+          <div className="account-menu-profile">
+            {authUser.avatarUrl ? (
+              <img src={authUser.avatarUrl} alt="" referrerPolicy="no-referrer" />
+            ) : (
+              <span>{(authUser.displayName || 'INFLIX user').charAt(0).toUpperCase()}</span>
+            )}
+            <strong>{authUser.displayName || 'INFLIX user'}</strong>
+          </div>
+          <div className="inflix-settings-actions">
+            <button onClick={() => {
+              accountSettings.current?.close();
+              setNameDraft(authUser.displayName || '');
+              setAccountError('');
+              setNameDialogOpen(true);
+            }}>
+              <User size={18} /> Change name
+            </button>
+            <button disabled={accountBusy} onClick={() => {
+              accountSettings.current?.close();
+              setAccountError('');
+              setLogoutConfirmOpen(true);
+            }}>
+              <LogOut size={18} /> Log out
+            </button>
+          </div>
+        </dialog>,
+        document.body,
+      )}
       {accountMenuOpen && <div className="account-menu-backdrop" aria-hidden="true" />}
       {!connected && (
         <div className="connection-banner" role="status">
@@ -1317,7 +1368,7 @@ async function handleAccountLogout() {
           notify={notify}
           onFullscreen={setFullscreen}
           roomPanel={panel}
-          worldOpen={worldOpen}
+          worldOpen={worldVisible}
           onReveal={loadPoster}
           overlay={
             <FullscreenChat
@@ -1333,19 +1384,21 @@ async function handleAccountLogout() {
             />
           }
         />}
-        {worldOpen && (
-          <Suspense fallback={<div className="world-loading" role="status">Opening World…</div>}>
-            <WorldPanel
-              key={room.code}
-              accountId={authUser?.id}
-              authOpen={authOpen}
-              signIn={() => onAuth('login')}
-              close={() => {
-                setWorldOpen(false);
-                worldButton.current?.focus();
-              }}
-            />
-          </Suspense>
+        {worldVisible && (
+          <WorldPanel
+            roomCode={room.code}
+            open={worldOpen}
+            trigger={worldButton}
+            onExited={finishWorldExit}
+            key={room.code}
+            accountId={authUser?.id}
+            authOpen={authOpen}
+            signIn={() => onAuth('login')}
+            close={() => {
+              setWorldPhase('closing');
+              worldButton.current?.focus();
+            }}
+          />
         )}
       </main>
       {/* One companion panel at a time, docked beside the movie. It stays

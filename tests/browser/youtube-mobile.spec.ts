@@ -211,3 +211,21 @@ test('blocked phone waits for a tap then joins the current timeline without rest
     await context.close();
   }
 });
+
+test('foreground immediately restarts a suspended YouTube buffer but respects pause', async ({ page }) => {
+  await hostRoom(page);
+  const before = await read(page);
+  await page.evaluate(() => {
+    const test = (window as any).__youtubeTest;
+    test.state = 3;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(async () => (await read(page)).state, { timeout: 1200 }).toBe(1);
+  expect((await read(page)).plays).toBe(before.plays + 1);
+  await page.locator('.player-screen').hover();
+  await page.getByRole('button', { name: 'Pause for everyone', exact: true }).click();
+  await expect.poll(async () => (await read(page)).state).toBe(2);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(900);
+  expect(await read(page)).toMatchObject({ state: 2, plays: before.plays + 1 });
+});

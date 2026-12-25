@@ -373,7 +373,10 @@ frame.style.transform =
     // The iframe can keep reporting BUFFERING after the browser suspends
     // its video. A pending resume can itself stall. Protect the initial startup and blocked prompts.
     resumeAfterVisibilityChange() {
-      if (ready && hasPlayed && !autoplayBlocked && state() === YT_STATE.BUFFERING)
+      if (!ready || !hasPlayed || autoplayBlocked) return;
+      // A pre-suspend seek may never acknowledge its old position after waking.
+      if (seekPending && Date.now() - seekPending.at > 1000) seekPending = null;
+      if (state() === YT_STATE.BUFFERING || (pending && state() === YT_STATE.PAUSED))
         player.playVideo();
     },
     paused: () => autoplayBlocked || !active(),
