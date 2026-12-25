@@ -7,9 +7,6 @@
     "bom1"
   ],
   "functions": {
-    "api/socket.js": {
-      "maxDuration": 300
-    },
     "api/ai/respond.js": {
       "maxDuration": 300
     },
