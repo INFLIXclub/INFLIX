@@ -49,7 +49,7 @@ import PersonTile, { ProfilePhoto } from './PersonTile';
 import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
-import { embedFor, isSyncedEmbed } from './embeds';
+import { embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
 import { beginLocalAddition, chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
 import { quickReactions, extraReactions } from './ReactionBurst';
@@ -383,6 +383,7 @@ export default function WatchRoom({
   const isEmbedLink = isYouTubeLink || !!linkEmbed;
   // Shown in the room, but its player can't be controlled from outside, so it isn't synced.
   const unsyncedEmbed = !!linkEmbed && !isSyncedEmbed(linkEmbed);
+  const adultEmbed = !!linkEmbed && isAdultEmbed(linkEmbed);
   useEffect(() => {
     const url = mediaUrl.trim();
     if (!youtubeId(url)) return;
@@ -1530,7 +1531,7 @@ async function handleAccountLogout() {
                           onClick={() => action('media:select', { id: media.id })}
                         >
                           <span className="queue-art">
-                            {unsynced || media.adult ? (
+                            {(itemEmbed && isAdultEmbed(itemEmbed)) || media.adult ? (
                               <span className="queue-age-badge">18+</span>
                             ) : media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
                             {!thumb && !itemEmbed && !media.adult && media.kind === 'video' && (
@@ -1830,7 +1831,7 @@ async function handleAccountLogout() {
                   title: mediaTitle.trim(),
                   url: mediaUrl.trim(),
                   kind: isEmbedLink ? 'video' : guessKind(mediaUrl.trim()),
-                  adultConfirmed: unsyncedEmbed ? adultOk : undefined,
+                  adultConfirmed: adultEmbed ? adultOk : undefined,
                 });
               }}
             >
@@ -1864,16 +1865,18 @@ async function handleAccountLogout() {
               <p className="source-note">
                 {isYouTubeLink
                   ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
-                  : unsyncedEmbed
+                  : adultEmbed
                     ? isHost
                       ? 'This site can’t be kept in sync. Everyone presses play on their own, and each person confirms before it shows.'
                       : 'Only the host can add adult sites to the queue.'
+                    : unsyncedEmbed
+                      ? 'Everyone plays independently. Playback is not synchronized.'
                     : isEmbedLink
                       ? 'Plays in that site’s own player for everyone. Videos whose owners block embedding won’t play here.'
                       : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
               </p>
 
-              {unsyncedEmbed && isHost && (
+              {adultEmbed && isHost && (
                 <label className="adult-confirm">
                   <input
                     type="checkbox"
@@ -1908,7 +1911,7 @@ async function handleAccountLogout() {
                   busy ||
                   !mediaUrl.trim() ||
                   !/^https?:\/\/.+/i.test(mediaUrl.trim()) ||
-                  (unsyncedEmbed && (!isHost || !adultOk))
+                  (adultEmbed && (!isHost || !adultOk))
                 }
               >
                 {busy ? (

@@ -21,7 +21,7 @@ import type Hls from 'hls.js';
 import InflixAI from './InflixAI';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
-import { createEmbedEngine, embedFor, isSyncedEmbed } from './embeds';
+import { createEmbedEngine, embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
 import { onStreamChange, shareFiles, streamWaiting, watchFile } from './fileShare';
 import type { DisplayMode, Engine, Identity, Playback, Room } from './types';
 import {
@@ -225,7 +225,7 @@ export default function Player({
   const plainEmbed = !!embed && !isSyncedEmbed(embed);
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
   // Adult sites stay covered on each screen until that viewer chooses to show them.
-  const adult = plainEmbed || !!media?.adult;
+  const adult = (!!embed && isAdultEmbed(embed)) || !!media?.adult;
   const [revealed, setRevealed] = useState<string | null>(null);
   const covered = adult && revealed !== media?.id;
 

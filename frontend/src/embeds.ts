@@ -4,7 +4,7 @@
 import { YT_STATE, type YouTubeEngine } from './youtube';
 
 export type Embed = {
-  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos' | 'redtube' | 'sunporno';
+  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos' | 'redtube' | 'sunporno' | 'dailymotion' | 'rumble';
   url: string;
 };
 
@@ -16,6 +16,12 @@ export type SyncedEmbed = {
 export function isSyncedEmbed(embed: Embed): embed is SyncedEmbed {
   return embed.site === 'vimeo' || embed.site === 'facebook' || embed.site === 'twitch';
 }
+export function isAdultEmbed(embed: Embed): boolean {
+  return embed.site === 'xvideos' ||
+    embed.site === 'redtube' ||
+    embed.site === 'sunporno';
+}
+
 type Status = 'idle' | 'playing' | 'buffering' | 'paused' | 'ended';
 // What each site's player has to do; the rest is the same for all of them.
 type Site = {
@@ -45,6 +51,51 @@ export function embedFor(link: string): Embed | null {
   }
 
   const host = url.hostname.toLowerCase().replace(/^(www|m|web|player)\./, '');
+
+  // Rumble official iframe links.
+  if (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    host === 'rumble.com'
+  ) {
+    const id = url.pathname.match(/^\/embed\/(v[a-z0-9]+)\/?$/i)?.[1];
+
+    if (id) {
+      return {
+        site: 'rumble',
+        url: `https://rumble.com/embed/${id}/`,
+      };
+    }
+  }
+
+  // Dailymotion public video links.
+  if (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.port
+  ) {
+    const dmHost = url.hostname.toLowerCase();
+    let id: string | undefined;
+
+    if (['dailymotion.com', 'www.dailymotion.com', 'm.dailymotion.com'].includes(dmHost)) {
+      id = url.pathname.match(
+        /^\/(?:embed\/)?video\/([a-z0-9]+)(?:_[^/]*)?\/?$/i
+      )?.[1];
+    } else if (dmHost === 'dai.ly') {
+      id = url.pathname.match(/^\/([a-z0-9]+)\/?$/i)?.[1];
+    }
+
+    if (id) {
+      return {
+        site: 'dailymotion',
+        url: `https://geo.dailymotion.com/player/x8lr5.html?video=${id}`,
+      };
+    }
+  }
+
 
 
   // Build dedicated player URLs using only the video ID from the pasted link.
