@@ -986,7 +986,50 @@ async function handleAccountLogout() {
     setBusy(true);
     setFormError('');
     try {
-      await request('media:add', data);
+      let mediaData = data;
+
+      // Resolve ordinary Rumble video pages before adding them to the queue.
+      let rumblePage = false;
+
+      try {
+        const url = new URL(data.url);
+        rumblePage =
+          url.protocol === 'https:' &&
+          ['rumble.com', 'www.rumble.com'].includes(url.hostname) &&
+          !url.username &&
+          !url.password &&
+          !url.port &&
+          /^\/v[a-z0-9]+(?:-[^/]+)?\.html$/i.test(url.pathname);
+      } catch {
+        // Existing media types continue through their original path.
+      }
+
+      if (rumblePage) {
+        const response = await fetch('/api/rumble/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: data.url }),
+          signal: AbortSignal.timeout(12000),
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (
+          !response.ok ||
+          typeof result?.url !== 'string' ||
+          embedFor(result.url)?.site !== 'rumble'
+        ) {
+          throw new Error(result?.error || 'Could not resolve this Rumble video.');
+        }
+
+        mediaData = {
+          ...data,
+          url: result.url,
+          kind: 'video',
+        };
+      }
+
+      await request('media:add', mediaData);
       setMediaUrl('');
       setMediaTitle('');
       setAdultOk(false);

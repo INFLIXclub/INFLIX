@@ -1,4 +1,5 @@
 import express from 'express';
+import { rumbleHandler } from './rumble.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import path from 'node:path';
@@ -197,6 +198,8 @@ app.post('/api/facebook/resolve', express.json({ limit: '2kb' }), async (req, re
     });
   }
 });
+
+app.post('/api/rumble/resolve', express.json({ limit: '2kb' }), rumbleHandler);
 
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');
 app.use(express.static(dist));
